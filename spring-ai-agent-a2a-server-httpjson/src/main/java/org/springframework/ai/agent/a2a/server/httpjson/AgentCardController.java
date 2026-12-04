@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package org.springframework.ai.agent.a2a.server.http;
+package org.springframework.ai.agent.a2a.server.httpjson;
 
 import org.a2aproject.sdk.jsonrpc.common.json.JsonProcessingException;
 import org.a2aproject.sdk.jsonrpc.common.json.JsonUtil;

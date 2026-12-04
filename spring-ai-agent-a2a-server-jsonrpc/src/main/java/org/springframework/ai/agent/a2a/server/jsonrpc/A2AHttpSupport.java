@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package org.springframework.ai.agent.a2a.server.http;
+package org.springframework.ai.agent.a2a.server.jsonrpc;
 
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -41,7 +41,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter
  *
  * @author Ilayaperumal Gopinathan
  */
-public final class A2AHttpSupport {
+final class A2AHttpSupport {
 
 	// The key of the headers in the state of the call context, the same for the
 	// JSON-RPC and HTTP+JSON bindings of the SDK
@@ -55,7 +55,7 @@ public final class A2AHttpSupport {
 	/**
 	 * Create the call context of a request.
 	 */
-	public static ServerCallContext callContext(HttpHeaders headers, TransportProtocol transport) {
+	static ServerCallContext callContext(HttpHeaders headers, TransportProtocol transport) {
 		Map<String, Object> state = new HashMap<>();
 		state.put(HEADERS_KEY, headers.toSingleValueMap());
 		state.put(ServerCallContext.TRANSPORT_KEY, transport);
@@ -68,7 +68,7 @@ public final class A2AHttpSupport {
 	/**
 	 * Answer a stream with server-sent events.
 	 */
-	public static <T> ResponseEntity<ResponseBodyEmitter> eventStream(Flow.Publisher<T> events,
+	static <T> ResponseEntity<ResponseBodyEmitter> eventStream(Flow.Publisher<T> events,
 			BiFunction<T, Long, String> formatter) {
 		// No timeout: the agent may be waiting for a model
 		ResponseBodyEmitter emitter = new ResponseBodyEmitter(0L);

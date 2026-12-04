@@ -25,6 +25,9 @@
 		<module>spring-ai-agent-a2a-test-support</module>
 		<module>spring-ai-agent-a2a-client</module>
 		<module>spring-ai-agent-a2a-server</module>
+		<module>spring-ai-agent-a2a-server-jsonrpc</module>
+		<module>spring-ai-agent-a2a-server-httpjson</module>
+		<module>spring-ai-agent-a2a-server-grpc</module>
 		<module>integration-tests</module>
 	</modules>
 

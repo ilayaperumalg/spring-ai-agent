@@ -54,6 +54,7 @@ import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.util.ReflectionUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class A2ARemoteAgentTests {
 
@@ -84,7 +85,26 @@ public class A2ARemoteAgentTests {
 
 	private <I, O> Agent<I, List<O>> agentFor(AgentExecutor agentExecutor, boolean serverSupportsStreaming,
 			ParameterizedTypeReference<I> inputType, ParameterizedTypeReference<O> outputElementType) throws Exception {
-		AgentCard card = cardBuilder(serverSupportsStreaming).build();
+		DefaultRequestHandler handler = handlerFor(agentExecutor);
+		return A2ARemoteAgent.builder(cardBuilder(serverSupportsStreaming).build())
+			.inputType(inputType)
+			.outputElementType(outputElementType)
+			.configureClient(
+					cb -> cb.withTransport(InProcessClientTransport.class, new InProcessClientTransportConfig(handler)))
+			.build();
+	}
+
+	private Agent<String, String> textAgentFor(AgentExecutor agentExecutor) throws Exception {
+		DefaultRequestHandler handler = handlerFor(agentExecutor);
+		return A2ARemoteAgent.builder(cardBuilder(false).build())
+			.inputType(String.class)
+			.outputType(String.class)
+			.configureClient(
+					cb -> cb.withTransport(InProcessClientTransport.class, new InProcessClientTransportConfig(handler)))
+			.build();
+	}
+
+	private DefaultRequestHandler handlerFor(AgentExecutor agentExecutor) throws Exception {
 		InMemoryTaskStore taskStore = new InMemoryTaskStore();
 		MainEventBus eventBus = new MainEventBus();
 		InMemoryQueueManager queueManager = new InMemoryQueueManager(taskStore, eventBus);
@@ -110,14 +130,7 @@ public class A2ARemoteAgentTests {
 		Field f = ReflectionUtils.findField(DefaultRequestHandler.class, "consumptionCompletionTimeoutSeconds");
 		ReflectionUtils.makeAccessible(f);
 		ReflectionUtils.setField(f, handler, 10);
-
-		return A2ARemoteAgent.builder(card)
-			.inputType(inputType)
-			.outputElementType(outputElementType)
-			.configureClient(
-					cb -> cb.withTransport(InProcessClientTransport.class, new InProcessClientTransportConfig(handler)))
-			.build();
-
+		return handler;
 	}
 
 	@Test
@@ -141,6 +154,39 @@ public class A2ARemoteAgentTests {
 		assertThat(result.output()).hasSize(1);
 		assertThat(result.output().get(0)).isEqualTo("the artifact");
 
+	}
+
+	@Test
+	void outputFallsBackToStatusMessageWithoutArtifacts() throws Exception {
+		AgentExecutor executor = (context, emitter) -> {
+			if (context.getTask() == null) {
+				emitter.submit();
+			}
+			emitter.startWork();
+			emitter.complete(emitter.newAgentMessage(List.of(new TextPart("the status message")), null));
+		};
+
+		Agent<String, String> agent = textAgentFor(executor);
+
+		AgentRunResult<String> result = agent.run("hello", RunIdentification.random(), true).result();
+
+		assertThat(result.output()).isEqualTo("the status message");
+	}
+
+	@Test
+	void noArtifactNorStatusMessageFails() throws Exception {
+		AgentExecutor executor = (context, emitter) -> {
+			if (context.getTask() == null) {
+				emitter.submit();
+			}
+			emitter.startWork();
+			emitter.complete();
+		};
+
+		Agent<String, String> agent = textAgentFor(executor);
+
+		assertThatThrownBy(() -> agent.run("hello", RunIdentification.random(), true).result())
+			.hasStackTraceContaining("Default conversion requires an artifact or a status message");
 	}
 
 	@Test

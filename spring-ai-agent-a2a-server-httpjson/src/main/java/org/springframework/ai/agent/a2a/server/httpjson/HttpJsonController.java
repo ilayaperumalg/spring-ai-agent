@@ -25,7 +25,6 @@ import org.a2aproject.sdk.transport.rest.handler.RestHandler.HTTPRestResponse;
 import org.a2aproject.sdk.transport.rest.handler.RestHandler.HTTPRestStreamingResponse;
 import org.jspecify.annotations.Nullable;
 
-import org.springframework.ai.agent.a2a.server.http.A2AHttpSupport;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;

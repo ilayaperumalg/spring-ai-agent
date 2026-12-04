@@ -16,14 +16,10 @@
 
 package org.springframework.ai.agent.a2a.client;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Function;
 
-import io.grpc.CallOptions;
-import io.grpc.Channel;
-import io.grpc.ClientCall;
-import io.grpc.MethodDescriptor;
+import org.a2aproject.sdk.client.transport.rest.RestTransport;
+import org.a2aproject.sdk.client.transport.rest.RestTransportConfigBuilder;
 import org.a2aproject.sdk.spec.AgentCapabilities;
 import org.a2aproject.sdk.spec.AgentCard;
 import org.a2aproject.sdk.spec.AgentInterface;
@@ -46,17 +42,6 @@ class A2ANativeRemoteAgentBuilderTests {
 	private static final AgentInterface HTTP_JSON = new AgentInterface(TransportProtocol.HTTP_JSON.asString(),
 			"http://localhost:9999", "", AgentInterface.CURRENT_PROTOCOL_VERSION);
 
-	private static final AgentInterface GRPC = new AgentInterface(TransportProtocol.GRPC.asString(), "localhost:9998",
-			"", AgentInterface.CURRENT_PROTOCOL_VERSION);
-
-	// The URLs of the channels the gRPC transport was created for
-	private final List<String> grpcUrls = new ArrayList<>();
-
-	private final Function<String, Channel> channelFactory = url -> {
-		this.grpcUrls.add(url);
-		return new UnusedChannel(url);
-	};
-
 	@Test
 	void jsonRpcIsTheOnlyTransportByDefault() {
 		assertThat(A2ANativeRemoteAgent.builder(card(JSONRPC)).build()).isNotNull();
@@ -64,24 +49,13 @@ class A2ANativeRemoteAgentBuilderTests {
 	}
 
 	@Test
-	void restTransportCanBeSelected() {
-		assertThat(A2ANativeRemoteAgent.builder(card(HTTP_JSON)).restTransport().build()).isNotNull();
-	}
-
-	@Test
-	void onlyTheSelectedTransportsAreUsed() {
-		assertThatIllegalStateException()
-			.isThrownBy(() -> A2ANativeRemoteAgent.builder(card(JSONRPC)).restTransport().build());
-	}
-
-	@Test
-	void selectedTransportsArePreferredInTheirOrderRatherThanTheOrderOfTheCard() {
-		A2ANativeRemoteAgent.builder(card(JSONRPC, GRPC)).grpcTransport(this.channelFactory).jsonRpcTransport().build();
-		assertThat(this.grpcUrls).isNotEmpty().containsOnly(GRPC.url());
-
-		this.grpcUrls.clear();
-		A2ANativeRemoteAgent.builder(card(GRPC, JSONRPC)).jsonRpcTransport().grpcTransport(this.channelFactory).build();
-		assertThat(this.grpcUrls).isEmpty();
+	void customizerReplacesTheDefaultTransport() {
+		assertThat(A2ANativeRemoteAgent.builder(card(HTTP_JSON))
+			.configureClient(cb -> cb.withTransport(RestTransport.class, new RestTransportConfigBuilder()))
+			.build()).isNotNull();
+		assertThatIllegalStateException().isThrownBy(() -> A2ANativeRemoteAgent.builder(card(JSONRPC))
+			.configureClient(cb -> cb.withTransport(RestTransport.class, new RestTransportConfigBuilder()))
+			.build());
 	}
 
 	private static AgentCard card(AgentInterface... interfaces) {
@@ -95,29 +69,6 @@ class A2ANativeRemoteAgentBuilderTests {
 			.skills(List.of())
 			.supportedInterfaces(List.of(interfaces))
 			.build();
-	}
-
-	/**
-	 * A channel that is never called.
-	 */
-	private static final class UnusedChannel extends Channel {
-
-		private final String authority;
-
-		UnusedChannel(String authority) {
-			this.authority = authority;
-		}
-
-		@Override
-		public <Q, R> ClientCall<Q, R> newCall(MethodDescriptor<Q, R> methodDescriptor, CallOptions callOptions) {
-			throw new UnsupportedOperationException("No call expected");
-		}
-
-		@Override
-		public String authority() {
-			return this.authority;
-		}
-
 	}
 
 }

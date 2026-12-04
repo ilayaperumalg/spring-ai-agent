@@ -21,11 +21,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
-import java.util.function.Function;
 
-import io.grpc.Channel;
 import org.a2aproject.sdk.client.ClientBuilder;
-import org.a2aproject.sdk.client.transport.rest.RestTransportConfig;
 import org.a2aproject.sdk.spec.AgentCard;
 import org.a2aproject.sdk.spec.Artifact;
 import org.a2aproject.sdk.spec.DataPart;
@@ -36,6 +33,8 @@ import tools.jackson.databind.ObjectMapper;
 import org.springframework.ai.agent.AbstractAgentBuilder;
 import org.springframework.ai.agent.Agent;
 import org.springframework.ai.agent.ExecutionContext;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.core.ResolvableType;
 import org.springframework.util.Assert;
@@ -89,42 +88,6 @@ public class A2ARemoteAgentBuilder<I, O> extends AbstractAgentBuilder<A2ARemoteA
 	}
 
 	/**
-	 * Use the JSON-RPC transport.
-	 * @see A2ANativeRemoteAgentBuilder#jsonRpcTransport()
-	 */
-	public A2ARemoteAgentBuilder<I, O> jsonRpcTransport() {
-		this.nativeBuilder.jsonRpcTransport();
-		return self();
-	}
-
-	/**
-	 * Use the HTTP+JSON (REST) transport, with the SDK's default configuration.
-	 * @see A2ANativeRemoteAgentBuilder#restTransport()
-	 */
-	public A2ARemoteAgentBuilder<I, O> restTransport() {
-		this.nativeBuilder.restTransport();
-		return self();
-	}
-
-	/**
-	 * Use the HTTP+JSON (REST) transport, with the given configuration.
-	 * @see A2ANativeRemoteAgentBuilder#restTransport(RestTransportConfig)
-	 */
-	public A2ARemoteAgentBuilder<I, O> restTransport(RestTransportConfig config) {
-		this.nativeBuilder.restTransport(config);
-		return self();
-	}
-
-	/**
-	 * Use the gRPC transport, with the given channel factory.
-	 * @see A2ANativeRemoteAgentBuilder#grpcTransport(Function)
-	 */
-	public A2ARemoteAgentBuilder<I, O> grpcTransport(Function<String, Channel> channelFactory) {
-		this.nativeBuilder.grpcTransport(channelFactory);
-		return self();
-	}
-
-	/**
 	 * Customize the builder of the A2A clients.
 	 * @see A2ANativeRemoteAgentBuilder#configureClient(Consumer)
 	 */
@@ -164,9 +127,20 @@ public class A2ARemoteAgentBuilder<I, O> extends AbstractAgentBuilder<A2ARemoteA
 		}
 	}
 
+	@SuppressWarnings("unchecked")
 	private static <T> T defaultOutputConverter(List<Artifact> artifacts, ExecutionContext context) {
 		if (artifacts.size() == 1) {
 			return defaultOutputElementConverter(artifacts.get(0), context);
+		}
+		else if (artifacts.isEmpty()) {
+			// A task can complete with its answer as status message only, recorded last
+			List<Message> messages = context.getConversation().getMessages();
+			String text = (!messages.isEmpty() && messages.get(messages.size() - 1) instanceof AssistantMessage answer)
+					? answer.getText() : null;
+			if (text != null) {
+				return (T) text;
+			}
+			throw new UnsupportedOperationException("Default conversion requires an artifact or a status message");
 		}
 		else {
 			// Provide your own outputConverter logic to support these cases

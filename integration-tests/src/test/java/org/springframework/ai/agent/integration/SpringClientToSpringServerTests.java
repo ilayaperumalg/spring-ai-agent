@@ -32,6 +32,12 @@ import io.grpc.ManagedChannelBuilder;
 import io.grpc.Server;
 import io.grpc.ServerBuilder;
 import org.a2aproject.sdk.A2A;
+import org.a2aproject.sdk.client.transport.grpc.GrpcTransport;
+import org.a2aproject.sdk.client.transport.grpc.GrpcTransportConfigBuilder;
+import org.a2aproject.sdk.client.transport.jsonrpc.JSONRPCTransport;
+import org.a2aproject.sdk.client.transport.jsonrpc.JSONRPCTransportConfigBuilder;
+import org.a2aproject.sdk.client.transport.rest.RestTransport;
+import org.a2aproject.sdk.client.transport.rest.RestTransportConfigBuilder;
 import org.a2aproject.sdk.server.AgentCardCacheMetadata;
 import org.a2aproject.sdk.server.agentexecution.AgentExecutor;
 import org.a2aproject.sdk.server.agentexecution.RequestContext;
@@ -60,8 +66,8 @@ import org.springframework.ai.agent.a2a.client.A2ARemoteAgent;
 import org.springframework.ai.agent.a2a.server.AgentExecutorAdapter;
 import org.springframework.ai.agent.a2a.server.ConvertingAgent;
 import org.springframework.ai.agent.a2a.server.grpc.A2AGrpcService;
-import org.springframework.ai.agent.a2a.server.http.AgentCardController;
 import org.springframework.ai.agent.a2a.server.httpjson.HttpJsonController;
+import org.springframework.ai.agent.a2a.server.jsonrpc.AgentCardController;
 import org.springframework.ai.agent.a2a.server.jsonrpc.JsonRpcController;
 import org.springframework.ai.agent.a2a.test.agent.TestAgents;
 import org.springframework.ai.agent.a2a.test.server.A2ATestServer;
@@ -224,15 +230,18 @@ class SpringClientToSpringServerTests {
 		var builder = A2ARemoteAgent.builder(A2A.getAgentCard("http://localhost:" + port))
 			.inputType(String.class)
 			.outputType(String.class);
-		switch (transport) {
-			case JSONRPC -> builder.jsonRpcTransport();
-			case HTTP_JSON -> builder.restTransport();
-			case GRPC -> builder.grpcTransport(url -> {
-				ManagedChannel channel = ManagedChannelBuilder.forTarget(url).usePlaintext().build();
-				this.channels.add(channel);
-				return channel;
-			});
-		}
+		builder.configureClient(cb -> {
+			switch (transport) {
+				case JSONRPC -> cb.withTransport(JSONRPCTransport.class, new JSONRPCTransportConfigBuilder());
+				case HTTP_JSON -> cb.withTransport(RestTransport.class, new RestTransportConfigBuilder());
+				case GRPC ->
+					cb.withTransport(GrpcTransport.class, new GrpcTransportConfigBuilder().channelFactory(url -> {
+						ManagedChannel channel = ManagedChannelBuilder.forTarget(url).usePlaintext().build();
+						this.channels.add(channel);
+						return channel;
+					}));
+			}
+		});
 		if (checkpointStore != null) {
 			builder.enable(new CheckpointFeature(checkpointStore));
 		}
