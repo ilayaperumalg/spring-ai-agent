@@ -16,13 +16,13 @@
 
 package org.springframework.ai.agent.a2a.server.jsonrpc;
 
-import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.Flow;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BiFunction;
+import java.util.function.Function;
 
 import org.a2aproject.sdk.common.A2AHeaders;
 import org.a2aproject.sdk.server.ServerCallContext;
@@ -32,12 +32,10 @@ import org.a2aproject.sdk.spec.TransportProtocol;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter;
+import org.springframework.web.servlet.function.ServerResponse;
 
 /**
- * Support shared by the A2A HTTP controllers.
+ * Support shared by the A2A HTTP routers.
  *
  * @author Ilayaperumal Gopinathan
  */
@@ -46,8 +44,6 @@ final class A2AHttpSupport {
 	// The key of the headers in the state of the call context, the same for the
 	// JSON-RPC and HTTP+JSON bindings of the SDK
 	private static final String HEADERS_KEY = "headers";
-
-	private static final MediaType EVENT_TEXT = new MediaType(MediaType.TEXT_PLAIN, StandardCharsets.UTF_8);
 
 	private A2AHttpSupport() {
 	}
@@ -68,50 +64,51 @@ final class A2AHttpSupport {
 	/**
 	 * Answer a stream with server-sent events.
 	 */
-	static <T> ResponseEntity<ResponseBodyEmitter> eventStream(Flow.Publisher<T> events,
-			BiFunction<T, Long, String> formatter) {
+	static <T> ServerResponse eventStream(Flow.Publisher<T> events, Function<T, String> toJson) {
 		// No timeout: the agent may be waiting for a model
-		ResponseBodyEmitter emitter = new ResponseBodyEmitter(0L);
-		AtomicLong eventId = new AtomicLong();
-		AtomicReference<Flow.@Nullable Subscription> subscription = new AtomicReference<>();
-		Runnable cancel = () -> {
-			Flow.Subscription current = subscription.get();
-			if (current != null) {
-				current.cancel();
-			}
-		};
-		emitter.onCompletion(cancel);
-		emitter.onError(ex -> cancel.run());
-		events.subscribe(new Flow.Subscriber<>() {
-
-			@Override
-			public void onSubscribe(Flow.Subscription flowSubscription) {
-				subscription.set(flowSubscription);
-				flowSubscription.request(Long.MAX_VALUE);
-			}
-
-			@Override
-			public void onNext(T item) {
-				try {
-					emitter.send(formatter.apply(item, eventId.getAndIncrement()), EVENT_TEXT);
+		return ServerResponse.sse(sse -> {
+			AtomicLong eventId = new AtomicLong();
+			AtomicReference<Flow.@Nullable Subscription> subscription = new AtomicReference<>();
+			Runnable cancel = () -> {
+				Flow.Subscription current = subscription.get();
+				if (current != null) {
+					current.cancel();
 				}
-				catch (Exception ex) {
-					emitter.completeWithError(ex);
+			};
+			sse.onComplete(cancel);
+			sse.onTimeout(cancel);
+			sse.onError(ex -> cancel.run());
+			events.subscribe(new Flow.Subscriber<>() {
+
+				@Override
+				public void onSubscribe(Flow.Subscription flowSubscription) {
+					subscription.set(flowSubscription);
+					flowSubscription.request(Long.MAX_VALUE);
 				}
-			}
 
-			@Override
-			public void onError(Throwable throwable) {
-				emitter.completeWithError(throwable);
-			}
+				@Override
+				public void onNext(T item) {
+					try {
+						sse.id(String.valueOf(eventId.getAndIncrement())).data(toJson.apply(item));
+					}
+					catch (Exception ex) {
+						cancel.run();
+						sse.error(ex);
+					}
+				}
 
-			@Override
-			public void onComplete() {
-				emitter.complete();
-			}
+				@Override
+				public void onError(Throwable throwable) {
+					sse.error(throwable);
+				}
 
-		});
-		return ResponseEntity.ok().contentType(MediaType.TEXT_EVENT_STREAM).body(emitter);
+				@Override
+				public void onComplete() {
+					sse.complete();
+				}
+
+			});
+		}, Duration.ZERO);
 	}
 
 }

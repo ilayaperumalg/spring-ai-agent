@@ -27,7 +27,7 @@
 	<artifactId>spring-ai-agent-a2a-server-jsonrpc</artifactId>
 	<packaging>jar</packaging>
 	<name>Spring AI Agent A2A Server JSON-RPC Transport</name>
-	<description>A2A JSON-RPC transport for Spring AI Agent, as a Spring Web MVC controller</description>
+	<description>A2A JSON-RPC transport for Spring AI Agent, as Spring Web MVC functional endpoints</description>
 	<url>${git.url}</url>
 	<scm>
 		<url>${git.url}</url>
@@ -51,6 +51,12 @@
 		<dependency>
 			<groupId>org.springframework</groupId>
 			<artifactId>spring-webmvc</artifactId>
+		</dependency>
+
+		<dependency>
+			<groupId>jakarta.servlet</groupId>
+			<artifactId>jakarta.servlet-api</artifactId>
+			<scope>provided</scope>
 		</dependency>
 
 	</dependencies>

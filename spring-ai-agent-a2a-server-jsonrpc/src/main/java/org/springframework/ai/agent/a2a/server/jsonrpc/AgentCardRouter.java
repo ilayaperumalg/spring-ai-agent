@@ -21,8 +21,9 @@ import org.a2aproject.sdk.jsonrpc.common.json.JsonUtil;
 import org.a2aproject.sdk.spec.AgentCard;
 
 import org.springframework.http.MediaType;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.function.RouterFunction;
+import org.springframework.web.servlet.function.RouterFunctions;
+import org.springframework.web.servlet.function.ServerResponse;
 
 /**
  * Serves the public agent card.
@@ -31,23 +32,26 @@ import org.springframework.web.bind.annotation.RestController;
  * @author Christian Tzolov
  * @author Thorben Janssen
  */
-@RestController
-public class AgentCardController {
+public final class AgentCardRouter {
 
-	private final String agentCardJson;
+	private AgentCardRouter() {
+	}
 
-	public AgentCardController(AgentCard agentCard) {
+	/**
+	 * Create the route serving the given agent card.
+	 */
+	public static RouterFunction<ServerResponse> routerFunction(AgentCard agentCard) {
+		String agentCardJson;
 		try {
-			this.agentCardJson = JsonUtil.toJson(agentCard);
+			agentCardJson = JsonUtil.toJson(agentCard);
 		}
 		catch (JsonProcessingException ex) {
 			throw new IllegalArgumentException("Cannot serialize the agent card", ex);
 		}
-	}
-
-	@GetMapping(path = "/.well-known/agent-card.json", produces = MediaType.APPLICATION_JSON_VALUE)
-	public String getAgentCard() {
-		return this.agentCardJson;
+		return RouterFunctions.route()
+			.GET("/.well-known/agent-card.json",
+					request -> ServerResponse.ok().contentType(MediaType.APPLICATION_JSON).body(agentCardJson))
+			.build();
 	}
 
 }

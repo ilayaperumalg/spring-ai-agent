@@ -66,9 +66,9 @@ import org.springframework.ai.agent.a2a.client.A2ARemoteAgent;
 import org.springframework.ai.agent.a2a.server.AgentExecutorAdapter;
 import org.springframework.ai.agent.a2a.server.ConvertingAgent;
 import org.springframework.ai.agent.a2a.server.grpc.A2AGrpcService;
-import org.springframework.ai.agent.a2a.server.httpjson.HttpJsonController;
-import org.springframework.ai.agent.a2a.server.jsonrpc.AgentCardController;
-import org.springframework.ai.agent.a2a.server.jsonrpc.JsonRpcController;
+import org.springframework.ai.agent.a2a.server.httpjson.HttpJsonRouter;
+import org.springframework.ai.agent.a2a.server.jsonrpc.AgentCardRouter;
+import org.springframework.ai.agent.a2a.server.jsonrpc.JsonRpcRouter;
 import org.springframework.ai.agent.a2a.test.agent.TestAgents;
 import org.springframework.ai.agent.a2a.test.server.A2ATestServer;
 import org.springframework.ai.agent.checkpoint.CheckpointFeature;
@@ -86,6 +86,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.util.Assert;
+import org.springframework.web.servlet.function.RouterFunction;
+import org.springframework.web.servlet.function.ServerResponse;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -293,22 +295,23 @@ class SpringClientToSpringServerTests {
 		}
 
 		@Bean
-		JsonRpcController jsonRpcController(AgentCard agentCard, A2ATestServer a2aTestServer,
+		RouterFunction<ServerResponse> jsonRpcRouter(AgentCard agentCard, A2ATestServer a2aTestServer,
 				ExecutorService a2aThreads) {
-			return new JsonRpcController(new JSONRPCHandler(agentCard, a2aTestServer.requestHandler(), a2aThreads));
+			return JsonRpcRouter
+				.routerFunction(new JSONRPCHandler(agentCard, a2aTestServer.requestHandler(), a2aThreads));
 		}
 
 		@Bean
-		HttpJsonController httpJsonController(AgentCard agentCard, A2ATestServer a2aTestServer,
+		RouterFunction<ServerResponse> httpJsonRouter(AgentCard agentCard, A2ATestServer a2aTestServer,
 				ExecutorService a2aThreads) {
-			return new HttpJsonController(
+			return HttpJsonRouter.routerFunction(
 					new RestHandler(agentCard, new AgentCardCacheMetadata(agentCard, new DefaultValuesConfigProvider()),
 							a2aTestServer.requestHandler(), a2aThreads));
 		}
 
 		@Bean
-		AgentCardController agentCardController(AgentCard agentCard) {
-			return new AgentCardController(agentCard);
+		RouterFunction<ServerResponse> agentCardRouter(AgentCard agentCard) {
+			return AgentCardRouter.routerFunction(agentCard);
 		}
 
 		@Bean(destroyMethod = "shutdownNow")

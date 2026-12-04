@@ -1,0 +1,161 @@
+/*
+ * Copyright 2023-present the original author or authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.springframework.ai.agent.a2a.server.httpjson;
+
+import org.a2aproject.sdk.server.ServerCallContext;
+import org.a2aproject.sdk.spec.TransportProtocol;
+import org.a2aproject.sdk.transport.rest.context.RestContextKeys;
+import org.a2aproject.sdk.transport.rest.handler.RestHandler;
+import org.a2aproject.sdk.transport.rest.handler.RestHandler.HTTPRestResponse;
+import org.a2aproject.sdk.transport.rest.handler.RestHandler.HTTPRestStreamingResponse;
+import org.jspecify.annotations.Nullable;
+
+import org.springframework.http.MediaType;
+import org.springframework.web.servlet.function.RouterFunction;
+import org.springframework.web.servlet.function.RouterFunctions;
+import org.springframework.web.servlet.function.ServerRequest;
+import org.springframework.web.servlet.function.ServerResponse;
+
+/**
+ * The A2A HTTP+JSON (REST) endpoints.
+ *
+ * @author Ilayaperumal Gopinathan
+ */
+public final class HttpJsonRouter {
+
+	private static final String NO_TENANT = "";
+
+	private static final String TASK_ID = "taskId";
+
+	private static final String CONFIG_ID = "configId";
+
+	private final RestHandler restHandler;
+
+	private HttpJsonRouter(RestHandler restHandler) {
+		this.restHandler = restHandler;
+	}
+
+	/**
+	 * Create the routes of the endpoints, delegating to the given handler.
+	 */
+	public static RouterFunction<ServerResponse> routerFunction(RestHandler restHandler) {
+		HttpJsonRouter router = new HttpJsonRouter(restHandler);
+		return RouterFunctions.route()
+			.POST("/message:send", router::sendMessage)
+			.POST("/message:stream", router::sendStreamingMessage)
+			.GET("/tasks/{taskId}", router::getTask)
+			.POST("/tasks/{taskId}:cancel", router::cancelTask)
+			.POST("/tasks/{taskId}:subscribe", router::subscribeToTask)
+			.GET("/tasks", router::listTasks)
+			.POST("/tasks/{taskId}/pushNotificationConfigs", router::createTaskPushNotificationConfiguration)
+			.GET("/tasks/{taskId}/pushNotificationConfigs/{configId}", router::getTaskPushNotificationConfiguration)
+			.GET("/tasks/{taskId}/pushNotificationConfigs", router::listTaskPushNotificationConfigurations)
+			.GET("/tasks/{taskId}/pushNotificationConfigs/", router::listTaskPushNotificationConfigurations)
+			.DELETE("/tasks/{taskId}/pushNotificationConfigs/{configId}",
+					router::deleteTaskPushNotificationConfiguration)
+			.GET("/extendedAgentCard", router::getExtendedAgentCard)
+			.build();
+	}
+
+	private ServerResponse sendMessage(ServerRequest request) throws Exception {
+		return respond(
+				this.restHandler.sendMessage(context(request, "SendMessage"), NO_TENANT, request.body(String.class)));
+	}
+
+	private ServerResponse sendStreamingMessage(ServerRequest request) throws Exception {
+		return respond(this.restHandler.sendStreamingMessage(context(request, "SendStreamingMessage"), NO_TENANT,
+				request.body(String.class)));
+	}
+
+	private ServerResponse getTask(ServerRequest request) {
+		return respond(this.restHandler.getTask(context(request, "GetTask"), NO_TENANT, request.pathVariable(TASK_ID),
+				intParam(request, "historyLength")));
+	}
+
+	private ServerResponse cancelTask(ServerRequest request) throws Exception {
+		String body = request.body(String.class);
+		return respond(this.restHandler.cancelTask(context(request, "CancelTask"), NO_TENANT,
+				body.isEmpty() ? "{}" : body, request.pathVariable(TASK_ID)));
+	}
+
+	private ServerResponse subscribeToTask(ServerRequest request) {
+		return respond(this.restHandler.subscribeToTask(context(request, "SubscribeToTask"), NO_TENANT,
+				request.pathVariable(TASK_ID)));
+	}
+
+	private ServerResponse listTasks(ServerRequest request) {
+		return respond(this.restHandler.listTasks(context(request, "ListTasks"), NO_TENANT,
+				request.param("contextId").orElse(null), request.param("status").orElse(null),
+				intParam(request, "pageSize"), request.param("pageToken").orElse(null),
+				intParam(request, "historyLength"), request.param("statusTimestampAfter").orElse(null),
+				request.param("includeArtifacts").map(Boolean::valueOf).orElse(null)));
+	}
+
+	private ServerResponse createTaskPushNotificationConfiguration(ServerRequest request) throws Exception {
+		return respond(this.restHandler.createTaskPushNotificationConfiguration(
+				context(request, "CreateTaskPushNotificationConfig"), NO_TENANT, request.body(String.class),
+				request.pathVariable(TASK_ID)));
+	}
+
+	private ServerResponse getTaskPushNotificationConfiguration(ServerRequest request) {
+		return respond(
+				this.restHandler.getTaskPushNotificationConfiguration(context(request, "GetTaskPushNotificationConfig"),
+						NO_TENANT, request.pathVariable(TASK_ID), request.pathVariable(CONFIG_ID)));
+	}
+
+	private ServerResponse listTaskPushNotificationConfigurations(ServerRequest request) {
+		Integer pageSize = intParam(request, "pageSize");
+		return respond(this.restHandler.listTaskPushNotificationConfigurations(
+				context(request, "ListTaskPushNotificationConfigs"), NO_TENANT, request.pathVariable(TASK_ID),
+				(pageSize != null) ? pageSize : 0, request.param("pageToken").orElse("")));
+	}
+
+	private ServerResponse deleteTaskPushNotificationConfiguration(ServerRequest request) {
+		return respond(this.restHandler.deleteTaskPushNotificationConfiguration(
+				context(request, "DeleteTaskPushNotificationConfig"), NO_TENANT, request.pathVariable(TASK_ID),
+				request.pathVariable(CONFIG_ID)));
+	}
+
+	private ServerResponse getExtendedAgentCard(ServerRequest request) {
+		return respond(this.restHandler.getExtendedAgentCard(context(request, "GetExtendedAgentCard"), NO_TENANT));
+	}
+
+	private static @Nullable Integer intParam(ServerRequest request, String name) {
+		return request.param(name).map(Integer::valueOf).orElse(null);
+	}
+
+	private static ServerCallContext context(ServerRequest request, String method) {
+		ServerCallContext context = A2AHttpSupport.callContext(request.headers().asHttpHeaders(),
+				TransportProtocol.HTTP_JSON);
+		context.getState().put(RestContextKeys.METHOD_NAME_KEY, method);
+		return context;
+	}
+
+	private static ServerResponse respond(HTTPRestResponse response) {
+		if (response instanceof HTTPRestStreamingResponse streaming) {
+			return A2AHttpSupport.eventStream(streaming.getPublisher(), json -> json);
+		}
+		ServerResponse.BodyBuilder builder = ServerResponse.status(response.getStatusCode());
+		String contentType = response.getContentType();
+		if (contentType != null && !contentType.isEmpty()) {
+			builder.contentType(MediaType.parseMediaType(contentType));
+		}
+		String body = response.getBody();
+		return (body != null) ? builder.body(body) : builder.build();
+	}
+
+}

@@ -27,7 +27,7 @@
 	<artifactId>spring-ai-agent-a2a-server-httpjson</artifactId>
 	<packaging>jar</packaging>
 	<name>Spring AI Agent A2A Server HTTP+JSON Transport</name>
-	<description>A2A HTTP+JSON (REST) transport for Spring AI Agent, as a Spring Web MVC controller</description>
+	<description>A2A HTTP+JSON (REST) transport for Spring AI Agent, as Spring Web MVC functional endpoints</description>
 	<url>${git.url}</url>
 	<scm>
 		<url>${git.url}</url>
@@ -51,6 +51,12 @@
 		<dependency>
 			<groupId>org.springframework</groupId>
 			<artifactId>spring-webmvc</artifactId>
+		</dependency>
+
+		<dependency>
+			<groupId>jakarta.servlet</groupId>
+			<artifactId>jakarta.servlet-api</artifactId>
+			<scope>provided</scope>
 		</dependency>
 
 	</dependencies>
