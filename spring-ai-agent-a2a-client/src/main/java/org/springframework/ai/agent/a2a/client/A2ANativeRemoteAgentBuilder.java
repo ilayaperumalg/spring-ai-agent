@@ -17,14 +17,23 @@
 package org.springframework.ai.agent.a2a.client;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
+import io.grpc.Channel;
 import org.a2aproject.sdk.client.Client;
 import org.a2aproject.sdk.client.ClientBuilder;
 import org.a2aproject.sdk.client.config.ClientConfig;
 import org.a2aproject.sdk.client.config.ClientConfig.Builder;
+import org.a2aproject.sdk.client.transport.grpc.GrpcTransport;
+import org.a2aproject.sdk.client.transport.grpc.GrpcTransportConfigBuilder;
 import org.a2aproject.sdk.client.transport.jsonrpc.JSONRPCTransport;
 import org.a2aproject.sdk.client.transport.jsonrpc.JSONRPCTransportConfigBuilder;
+import org.a2aproject.sdk.client.transport.rest.RestTransport;
+import org.a2aproject.sdk.client.transport.rest.RestTransportConfig;
+import org.a2aproject.sdk.client.transport.rest.RestTransportConfigBuilder;
 import org.a2aproject.sdk.spec.A2AClientException;
 import org.a2aproject.sdk.spec.AgentCard;
 import org.jspecify.annotations.Nullable;
@@ -50,6 +59,9 @@ public class A2ANativeRemoteAgentBuilder extends AbstractAgentBuilder<A2ANativeR
 
 	protected Duration timeout = Duration.ofMinutes(5);
 
+	// The transports selected, in order of preference: none means JSON-RPC only
+	protected final List<Consumer<ClientBuilder>> transports = new ArrayList<>();
+
 	/**
 	 * Create a builder for the remote agent of the given agent card.
 	 */
@@ -59,8 +71,42 @@ public class A2ANativeRemoteAgentBuilder extends AbstractAgentBuilder<A2ANativeR
 	}
 
 	/**
-	 * Customize the builder of the A2A clients, which uses the JSON-RPC transport by
-	 * default, replacing any previous customizer.
+	 * Use the JSON-RPC transport.
+	 */
+	public A2ANativeRemoteAgentBuilder jsonRpcTransport() {
+		this.transports.add(clientBuilder -> clientBuilder.withTransport(JSONRPCTransport.class,
+				new JSONRPCTransportConfigBuilder()));
+		return self();
+	}
+
+	/**
+	 * Use the HTTP+JSON (REST) transport with the default configuration.
+	 */
+	public A2ANativeRemoteAgentBuilder restTransport() {
+		return restTransport(new RestTransportConfigBuilder().build());
+	}
+
+	/**
+	 * Use the HTTP+JSON (REST) transport with the given configuration.
+	 */
+	public A2ANativeRemoteAgentBuilder restTransport(RestTransportConfig config) {
+		Assert.notNull(config, "config must not be null");
+		this.transports.add(clientBuilder -> clientBuilder.withTransport(RestTransport.class, config));
+		return self();
+	}
+
+	/**
+	 * Use the gRPC transport with the given channel factory.
+	 */
+	public A2ANativeRemoteAgentBuilder grpcTransport(Function<String, Channel> channelFactory) {
+		Assert.notNull(channelFactory, "channelFactory must not be null");
+		this.transports.add(clientBuilder -> clientBuilder.withTransport(GrpcTransport.class,
+				new GrpcTransportConfigBuilder().channelFactory(channelFactory)));
+		return self();
+	}
+
+	/**
+	 * Customize the builder of the A2A clients, replacing any previous customizer.
 	 */
 	public A2ANativeRemoteAgentBuilder configureClient(Consumer<ClientBuilder> clientBuilderCustomizer) {
 		Assert.notNull(clientBuilderCustomizer, "clientBuilderCustomizer must not be null");
@@ -105,12 +151,18 @@ public class A2ANativeRemoteAgentBuilder extends AbstractAgentBuilder<A2ANativeR
 	 */
 	public A2ANativeRemoteAgent build() {
 		try {
-			ClientBuilder clientBuilder = Client.builder(this.agentCard)
-				// By default, add JSONRPC
-				.withTransport(JSONRPCTransport.class, new JSONRPCTransportConfigBuilder());
-			this.clientBuilderCustomizer.accept(clientBuilder);
-
+			ClientBuilder clientBuilder = Client.builder(this.agentCard);
 			Builder clientConfigBuilder = new Builder();
+			if (this.transports.isEmpty()) {
+				clientBuilder.withTransport(JSONRPCTransport.class, new JSONRPCTransportConfigBuilder());
+			}
+			else {
+				this.transports.forEach(transport -> transport.accept(clientBuilder));
+				// The SDK cannot remove a transport: follow the order of the selection
+				// rather than the one of the card
+				clientConfigBuilder.setUseClientPreference(true);
+			}
+			this.clientBuilderCustomizer.accept(clientBuilder);
 			this.clientConfigBuilderCustomizer.accept(clientConfigBuilder);
 
 			Client streamingClient = clientBuilder.clientConfig(clientConfigBuilder.setStreaming(true).build()).build();

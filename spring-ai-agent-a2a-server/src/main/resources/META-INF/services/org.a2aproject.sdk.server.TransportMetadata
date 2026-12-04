@@ -1,0 +1,3 @@
+org.springframework.ai.agent.a2a.server.jsonrpc.JsonRpcTransportMetadata
+org.springframework.ai.agent.a2a.server.grpc.GrpcTransportMetadata
+org.springframework.ai.agent.a2a.server.httpjson.HttpJsonTransportMetadata
