@@ -68,7 +68,7 @@ import org.springframework.ai.agent.a2a.server.ConvertingAgent;
 import org.springframework.ai.agent.a2a.server.grpc.A2AGrpcService;
 import org.springframework.ai.agent.a2a.server.httpjson.RestHandlerAdapter;
 import org.springframework.ai.agent.a2a.server.jsonrpc.AgentCardRouter;
-import org.springframework.ai.agent.a2a.server.jsonrpc.JsonRpcHandlerAdapter;
+import org.springframework.ai.agent.a2a.server.jsonrpc.JSONRPCHandlerAdapter;
 import org.springframework.ai.agent.a2a.test.agent.TestAgents;
 import org.springframework.ai.agent.a2a.test.server.A2ATestServer;
 import org.springframework.ai.agent.checkpoint.CheckpointFeature;
@@ -297,7 +297,7 @@ class SpringClientToSpringServerTests {
 		@Bean
 		RouterFunction<ServerResponse> jsonRpcRouter(AgentCard agentCard, A2ATestServer a2aTestServer,
 				ExecutorService a2aThreads) {
-			return JsonRpcHandlerAdapter
+			return JSONRPCHandlerAdapter
 				.routerFunction(new JSONRPCHandler(agentCard, a2aTestServer.requestHandler(), a2aThreads));
 		}
 

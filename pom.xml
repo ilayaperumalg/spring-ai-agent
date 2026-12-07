@@ -29,6 +29,8 @@
 		<module>spring-ai-agent-a2a-server-httpjson</module>
 		<module>spring-ai-agent-a2a-server-grpc</module>
 		<module>integration-tests</module>
+
+		<module>auto-configurations/a2a/spring-ai-agent-a2a-server-autoconfigure</module>
 	</modules>
 
 	<organization>

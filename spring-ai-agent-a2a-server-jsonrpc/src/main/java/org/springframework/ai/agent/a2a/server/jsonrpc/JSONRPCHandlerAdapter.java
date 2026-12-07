@@ -91,9 +91,9 @@ import org.springframework.web.servlet.function.ServerResponse;
  * @author Christian Tzolov
  * @author Thorben Janssen
  */
-public final class JsonRpcHandlerAdapter {
+public final class JSONRPCHandlerAdapter {
 
-	private static final Log logger = LogFactory.getLog(JsonRpcHandlerAdapter.class);
+	private static final Log logger = LogFactory.getLog(JSONRPCHandlerAdapter.class);
 
 	public static final MediaType A2A_JSON = MediaType.parseMediaType("application/a2a+json");
 
@@ -103,7 +103,7 @@ public final class JsonRpcHandlerAdapter {
 
 	private final JSONRPCHandler jsonRpcHandler;
 
-	private JsonRpcHandlerAdapter(JSONRPCHandler jsonRpcHandler) {
+	public JSONRPCHandlerAdapter(JSONRPCHandler jsonRpcHandler) {
 		this.jsonRpcHandler = jsonRpcHandler;
 	}
 
@@ -111,13 +111,13 @@ public final class JsonRpcHandlerAdapter {
 	 * Create the routes of the endpoints, delegating to the given handler.
 	 */
 	public static RouterFunction<ServerResponse> routerFunction(JSONRPCHandler jsonRpcHandler) {
-		JsonRpcHandlerAdapter router = new JsonRpcHandlerAdapter(jsonRpcHandler);
+		JSONRPCHandlerAdapter router = new JSONRPCHandlerAdapter(jsonRpcHandler);
 		return RouterFunctions.route()
 			.POST("/", RequestPredicates.contentType(MediaType.APPLICATION_JSON), router::handleRequest)
 			.build();
 	}
 
-	private ServerResponse handleRequest(ServerRequest serverRequest) throws Exception {
+	public ServerResponse handleRequest(ServerRequest serverRequest) throws Exception {
 		String body = serverRequest.body(String.class);
 		ServerCallContext context = callContext(serverRequest.headers().asHttpHeaders(), TransportProtocol.JSONRPC);
 		// Declared outside the try block, so that errors after parsing keep the request
@@ -135,7 +135,7 @@ public final class JsonRpcHandlerAdapter {
 					return json(
 							serializeResponse(new A2AErrorResponse(request.getId(), new UnsupportedOperationError())));
 				}
-				return eventStream(events, JsonRpcHandlerAdapter::serializeResponse);
+				return eventStream(events, JSONRPCHandlerAdapter::serializeResponse);
 			}
 		}
 		catch (A2AError ex) {
