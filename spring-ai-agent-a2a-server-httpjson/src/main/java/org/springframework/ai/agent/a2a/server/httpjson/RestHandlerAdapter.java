@@ -16,7 +16,18 @@
 
 package org.springframework.ai.agent.a2a.server.httpjson;
 
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.Flow;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
+
+import org.a2aproject.sdk.common.A2AHeaders;
 import org.a2aproject.sdk.server.ServerCallContext;
+import org.a2aproject.sdk.server.auth.UnauthenticatedUser;
+import org.a2aproject.sdk.server.extensions.A2AExtensions;
 import org.a2aproject.sdk.spec.TransportProtocol;
 import org.a2aproject.sdk.transport.rest.context.RestContextKeys;
 import org.a2aproject.sdk.transport.rest.handler.RestHandler;
@@ -24,6 +35,7 @@ import org.a2aproject.sdk.transport.rest.handler.RestHandler.HTTPRestResponse;
 import org.a2aproject.sdk.transport.rest.handler.RestHandler.HTTPRestStreamingResponse;
 import org.jspecify.annotations.Nullable;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.RouterFunctions;
@@ -35,7 +47,7 @@ import org.springframework.web.servlet.function.ServerResponse;
  *
  * @author Ilayaperumal Gopinathan
  */
-public final class HttpJsonRouter {
+public final class RestHandlerAdapter {
 
 	private static final String NO_TENANT = "";
 
@@ -43,9 +55,13 @@ public final class HttpJsonRouter {
 
 	private static final String CONFIG_ID = "configId";
 
+	// The key of the headers in the state of the call context, the same for the
+	// JSON-RPC and HTTP+JSON bindings of the SDK
+	private static final String HEADERS_KEY = "headers";
+
 	private final RestHandler restHandler;
 
-	private HttpJsonRouter(RestHandler restHandler) {
+	private RestHandlerAdapter(RestHandler restHandler) {
 		this.restHandler = restHandler;
 	}
 
@@ -53,7 +69,7 @@ public final class HttpJsonRouter {
 	 * Create the routes of the endpoints, delegating to the given handler.
 	 */
 	public static RouterFunction<ServerResponse> routerFunction(RestHandler restHandler) {
-		HttpJsonRouter router = new HttpJsonRouter(restHandler);
+		RestHandlerAdapter router = new RestHandlerAdapter(restHandler);
 		return RouterFunctions.route()
 			.POST("/message:send", router::sendMessage)
 			.POST("/message:stream", router::sendStreamingMessage)
@@ -139,15 +155,14 @@ public final class HttpJsonRouter {
 	}
 
 	private static ServerCallContext context(ServerRequest request, String method) {
-		ServerCallContext context = A2AHttpSupport.callContext(request.headers().asHttpHeaders(),
-				TransportProtocol.HTTP_JSON);
+		ServerCallContext context = callContext(request.headers().asHttpHeaders(), TransportProtocol.HTTP_JSON);
 		context.getState().put(RestContextKeys.METHOD_NAME_KEY, method);
 		return context;
 	}
 
 	private static ServerResponse respond(HTTPRestResponse response) {
 		if (response instanceof HTTPRestStreamingResponse streaming) {
-			return A2AHttpSupport.eventStream(streaming.getPublisher(), json -> json);
+			return eventStream(streaming.getPublisher(), json -> json);
 		}
 		ServerResponse.BodyBuilder builder = ServerResponse.status(response.getStatusCode());
 		String contentType = response.getContentType();
@@ -156,6 +171,69 @@ public final class HttpJsonRouter {
 		}
 		String body = response.getBody();
 		return (body != null) ? builder.body(body) : builder.build();
+	}
+
+	/**
+	 * Create the call context of a request.
+	 */
+	static ServerCallContext callContext(HttpHeaders headers, TransportProtocol transport) {
+		Map<String, Object> state = new HashMap<>();
+		state.put(HEADERS_KEY, headers.toSingleValueMap());
+		state.put(ServerCallContext.TRANSPORT_KEY, transport);
+		// TODO: Add support for authenticated users
+		return new ServerCallContext(UnauthenticatedUser.INSTANCE, state,
+				A2AExtensions.getRequestedExtensions(headers.getOrEmpty(A2AHeaders.A2A_EXTENSIONS)),
+				headers.getFirst(A2AHeaders.A2A_VERSION));
+	}
+
+	/**
+	 * Answer a stream with server-sent events.
+	 */
+	static <T> ServerResponse eventStream(Flow.Publisher<T> events, Function<T, String> toJson) {
+		// No timeout: the agent may be waiting for a model
+		return ServerResponse.sse(sse -> {
+			AtomicLong eventId = new AtomicLong();
+			AtomicReference<Flow.@Nullable Subscription> subscription = new AtomicReference<>();
+			Runnable cancel = () -> {
+				Flow.Subscription current = subscription.get();
+				if (current != null) {
+					current.cancel();
+				}
+			};
+			sse.onComplete(cancel);
+			sse.onTimeout(cancel);
+			sse.onError(ex -> cancel.run());
+			events.subscribe(new Flow.Subscriber<>() {
+
+				@Override
+				public void onSubscribe(Flow.Subscription flowSubscription) {
+					subscription.set(flowSubscription);
+					flowSubscription.request(Long.MAX_VALUE);
+				}
+
+				@Override
+				public void onNext(T item) {
+					try {
+						sse.id(String.valueOf(eventId.getAndIncrement())).data(toJson.apply(item));
+					}
+					catch (Exception ex) {
+						cancel.run();
+						sse.error(ex);
+					}
+				}
+
+				@Override
+				public void onError(Throwable throwable) {
+					sse.error(throwable);
+				}
+
+				@Override
+				public void onComplete() {
+					sse.complete();
+				}
+
+			});
+		}, Duration.ZERO);
 	}
 
 }

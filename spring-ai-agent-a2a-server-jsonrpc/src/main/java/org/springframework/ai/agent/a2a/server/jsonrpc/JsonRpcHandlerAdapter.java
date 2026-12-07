@@ -16,10 +16,17 @@
 
 package org.springframework.ai.agent.a2a.server.jsonrpc;
 
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.Flow;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 
 import com.google.gson.JsonSyntaxException;
 import com.google.protobuf.MessageOrBuilder;
+import org.a2aproject.sdk.common.A2AHeaders;
 import org.a2aproject.sdk.grpc.utils.JSONRPCUtils;
 import org.a2aproject.sdk.grpc.utils.ProtoUtils;
 import org.a2aproject.sdk.jsonrpc.common.json.IdJsonMappingException;
@@ -53,6 +60,8 @@ import org.a2aproject.sdk.jsonrpc.common.wrappers.SendStreamingMessageRequest;
 import org.a2aproject.sdk.jsonrpc.common.wrappers.SendStreamingMessageResponse;
 import org.a2aproject.sdk.jsonrpc.common.wrappers.SubscribeToTaskRequest;
 import org.a2aproject.sdk.server.ServerCallContext;
+import org.a2aproject.sdk.server.auth.UnauthenticatedUser;
+import org.a2aproject.sdk.server.extensions.A2AExtensions;
 import org.a2aproject.sdk.spec.A2AError;
 import org.a2aproject.sdk.spec.InternalError;
 import org.a2aproject.sdk.spec.InvalidParamsError;
@@ -67,6 +76,7 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.jspecify.annotations.Nullable;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.web.servlet.function.RequestPredicates;
 import org.springframework.web.servlet.function.RouterFunction;
@@ -81,13 +91,19 @@ import org.springframework.web.servlet.function.ServerResponse;
  * @author Christian Tzolov
  * @author Thorben Janssen
  */
-public final class JsonRpcRouter {
+public final class JsonRpcHandlerAdapter {
 
-	private static final Log logger = LogFactory.getLog(JsonRpcRouter.class);
+	private static final Log logger = LogFactory.getLog(JsonRpcHandlerAdapter.class);
+
+	public static final MediaType A2A_JSON = MediaType.parseMediaType("application/a2a+json");
+
+	// The key of the headers in the state of the call context, the same for the
+	// JSON-RPC and HTTP+JSON bindings of the SDK
+	private static final String HEADERS_KEY = "headers";
 
 	private final JSONRPCHandler jsonRpcHandler;
 
-	private JsonRpcRouter(JSONRPCHandler jsonRpcHandler) {
+	private JsonRpcHandlerAdapter(JSONRPCHandler jsonRpcHandler) {
 		this.jsonRpcHandler = jsonRpcHandler;
 	}
 
@@ -95,7 +111,7 @@ public final class JsonRpcRouter {
 	 * Create the routes of the endpoints, delegating to the given handler.
 	 */
 	public static RouterFunction<ServerResponse> routerFunction(JSONRPCHandler jsonRpcHandler) {
-		JsonRpcRouter router = new JsonRpcRouter(jsonRpcHandler);
+		JsonRpcHandlerAdapter router = new JsonRpcHandlerAdapter(jsonRpcHandler);
 		return RouterFunctions.route()
 			.POST("/", RequestPredicates.contentType(MediaType.APPLICATION_JSON), router::handleRequest)
 			.build();
@@ -103,8 +119,7 @@ public final class JsonRpcRouter {
 
 	private ServerResponse handleRequest(ServerRequest serverRequest) throws Exception {
 		String body = serverRequest.body(String.class);
-		ServerCallContext context = A2AHttpSupport.callContext(serverRequest.headers().asHttpHeaders(),
-				TransportProtocol.JSONRPC);
+		ServerCallContext context = callContext(serverRequest.headers().asHttpHeaders(), TransportProtocol.JSONRPC);
 		// Declared outside the try block, so that errors after parsing keep the request
 		// id
 		A2ARequest<?> request = null;
@@ -112,13 +127,16 @@ public final class JsonRpcRouter {
 			request = JSONRPCUtils.parseRequestBody(body, null);
 			context.getState().put(JSONRPCContextKeys.METHOD_NAME_KEY, request.getMethod());
 			if (request instanceof NonStreamingJSONRPCRequest<?> nonStreamingRequest) {
-				return json(serializeResponse(processRequest(nonStreamingRequest, context)));
+				return json(serializeResponse(processNonStreamingRequest(nonStreamingRequest, context)));
 			}
-			Flow.Publisher<SendStreamingMessageResponse> events = processStreamingRequest(request, context);
-			if (events == null) {
-				return json(serializeResponse(new A2AErrorResponse(request.getId(), new UnsupportedOperationError())));
+			else {
+				Flow.Publisher<SendStreamingMessageResponse> events = processStreamingRequest(request, context);
+				if (events == null) {
+					return json(
+							serializeResponse(new A2AErrorResponse(request.getId(), new UnsupportedOperationError())));
+				}
+				return eventStream(events, JsonRpcHandlerAdapter::serializeResponse);
 			}
-			return A2AHttpSupport.eventStream(events, JsonRpcRouter::serializeResponse);
 		}
 		catch (A2AError ex) {
 			return json(serializeResponse(new A2AErrorResponse(requestId(request), ex)));
@@ -152,7 +170,8 @@ public final class JsonRpcRouter {
 		return (request != null) ? request.getId() : null;
 	}
 
-	private A2AResponse<?> processRequest(NonStreamingJSONRPCRequest<?> request, ServerCallContext context) {
+	private A2AResponse<?> processNonStreamingRequest(NonStreamingJSONRPCRequest<?> request,
+			ServerCallContext context) {
 		if (request instanceof SendMessageRequest req) {
 			return this.jsonRpcHandler.onMessageSend(req, context);
 		}
@@ -195,7 +214,7 @@ public final class JsonRpcRouter {
 	}
 
 	private static ServerResponse json(String body) {
-		return ServerResponse.ok().contentType(MediaType.APPLICATION_JSON).body(body);
+		return ServerResponse.ok().contentType(A2A_JSON).body(body);
 	}
 
 	private static String serializeResponse(A2AResponse<?> response) {
@@ -237,6 +256,69 @@ public final class JsonRpcRouter {
 			return ProtoUtils.ToProto.taskOrMessageStream(r.getResult());
 		}
 		throw new IllegalArgumentException("Unknown response type: " + response.getClass().getName());
+	}
+
+	/**
+	 * Create the call context of a request.
+	 */
+	static ServerCallContext callContext(HttpHeaders headers, TransportProtocol transport) {
+		Map<String, Object> state = new HashMap<>();
+		state.put(HEADERS_KEY, headers.toSingleValueMap());
+		state.put(ServerCallContext.TRANSPORT_KEY, transport);
+		// TODO: Add support for authenticated users
+		return new ServerCallContext(UnauthenticatedUser.INSTANCE, state,
+				A2AExtensions.getRequestedExtensions(headers.getOrEmpty(A2AHeaders.A2A_EXTENSIONS)),
+				headers.getFirst(A2AHeaders.A2A_VERSION));
+	}
+
+	/**
+	 * Answer a stream with server-sent events.
+	 */
+	static <T> ServerResponse eventStream(Flow.Publisher<T> events, Function<T, String> toJson) {
+		// No timeout: the agent may be waiting for a model
+		return ServerResponse.sse(sse -> {
+			AtomicLong eventId = new AtomicLong();
+			AtomicReference<Flow.@Nullable Subscription> subscription = new AtomicReference<>();
+			Runnable cancel = () -> {
+				Flow.Subscription current = subscription.get();
+				if (current != null) {
+					current.cancel();
+				}
+			};
+			sse.onComplete(cancel);
+			sse.onTimeout(cancel);
+			sse.onError(ex -> cancel.run());
+			events.subscribe(new Flow.Subscriber<>() {
+
+				@Override
+				public void onSubscribe(Flow.Subscription flowSubscription) {
+					subscription.set(flowSubscription);
+					flowSubscription.request(Long.MAX_VALUE);
+				}
+
+				@Override
+				public void onNext(T item) {
+					try {
+						sse.id(String.valueOf(eventId.getAndIncrement())).data(toJson.apply(item));
+					}
+					catch (Exception ex) {
+						cancel.run();
+						sse.error(ex);
+					}
+				}
+
+				@Override
+				public void onError(Throwable throwable) {
+					sse.error(throwable);
+				}
+
+				@Override
+				public void onComplete() {
+					sse.complete();
+				}
+
+			});
+		}, Duration.ZERO);
 	}
 
 }
