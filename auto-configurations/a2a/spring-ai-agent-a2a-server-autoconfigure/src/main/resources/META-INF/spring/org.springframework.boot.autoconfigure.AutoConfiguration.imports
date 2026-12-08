@@ -1,0 +1,3 @@
+org.springframework.ai.agent.a2a.server.JSONRPCAutoconfiguration
+org.springframework.ai.agent.a2a.server.HttpJsonAutoconfiguration
+org.springframework.ai.agent.a2a.server.AgentCardAutoConfiguration

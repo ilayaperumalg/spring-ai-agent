@@ -61,59 +61,37 @@ public final class RestHandlerAdapter {
 
 	private final RestHandler restHandler;
 
-	private RestHandlerAdapter(RestHandler restHandler) {
+	public RestHandlerAdapter(RestHandler restHandler) {
 		this.restHandler = restHandler;
 	}
 
-	/**
-	 * Create the routes of the endpoints, delegating to the given handler.
-	 */
-	public static RouterFunction<ServerResponse> routerFunction(RestHandler restHandler) {
-		RestHandlerAdapter router = new RestHandlerAdapter(restHandler);
-		return RouterFunctions.route()
-			.POST("/message:send", router::sendMessage)
-			.POST("/message:stream", router::sendStreamingMessage)
-			.GET("/tasks/{taskId}", router::getTask)
-			.POST("/tasks/{taskId}:cancel", router::cancelTask)
-			.POST("/tasks/{taskId}:subscribe", router::subscribeToTask)
-			.GET("/tasks", router::listTasks)
-			.POST("/tasks/{taskId}/pushNotificationConfigs", router::createTaskPushNotificationConfiguration)
-			.GET("/tasks/{taskId}/pushNotificationConfigs/{configId}", router::getTaskPushNotificationConfiguration)
-			.GET("/tasks/{taskId}/pushNotificationConfigs", router::listTaskPushNotificationConfigurations)
-			.GET("/tasks/{taskId}/pushNotificationConfigs/", router::listTaskPushNotificationConfigurations)
-			.DELETE("/tasks/{taskId}/pushNotificationConfigs/{configId}",
-					router::deleteTaskPushNotificationConfiguration)
-			.GET("/extendedAgentCard", router::getExtendedAgentCard)
-			.build();
-	}
-
-	private ServerResponse sendMessage(ServerRequest request) throws Exception {
+	public ServerResponse sendMessage(ServerRequest request) throws Exception {
 		return respond(
 				this.restHandler.sendMessage(context(request, "SendMessage"), NO_TENANT, request.body(String.class)));
 	}
 
-	private ServerResponse sendStreamingMessage(ServerRequest request) throws Exception {
+	public ServerResponse sendStreamingMessage(ServerRequest request) throws Exception {
 		return respond(this.restHandler.sendStreamingMessage(context(request, "SendStreamingMessage"), NO_TENANT,
 				request.body(String.class)));
 	}
 
-	private ServerResponse getTask(ServerRequest request) {
+	public ServerResponse getTask(ServerRequest request) {
 		return respond(this.restHandler.getTask(context(request, "GetTask"), NO_TENANT, request.pathVariable(TASK_ID),
 				intParam(request, "historyLength")));
 	}
 
-	private ServerResponse cancelTask(ServerRequest request) throws Exception {
+	public ServerResponse cancelTask(ServerRequest request) throws Exception {
 		String body = request.body(String.class);
 		return respond(this.restHandler.cancelTask(context(request, "CancelTask"), NO_TENANT,
 				body.isEmpty() ? "{}" : body, request.pathVariable(TASK_ID)));
 	}
 
-	private ServerResponse subscribeToTask(ServerRequest request) {
+	public ServerResponse subscribeToTask(ServerRequest request) {
 		return respond(this.restHandler.subscribeToTask(context(request, "SubscribeToTask"), NO_TENANT,
 				request.pathVariable(TASK_ID)));
 	}
 
-	private ServerResponse listTasks(ServerRequest request) {
+	public ServerResponse listTasks(ServerRequest request) {
 		return respond(this.restHandler.listTasks(context(request, "ListTasks"), NO_TENANT,
 				request.param("contextId").orElse(null), request.param("status").orElse(null),
 				intParam(request, "pageSize"), request.param("pageToken").orElse(null),
@@ -121,32 +99,32 @@ public final class RestHandlerAdapter {
 				request.param("includeArtifacts").map(Boolean::valueOf).orElse(null)));
 	}
 
-	private ServerResponse createTaskPushNotificationConfiguration(ServerRequest request) throws Exception {
+	public ServerResponse createTaskPushNotificationConfiguration(ServerRequest request) throws Exception {
 		return respond(this.restHandler.createTaskPushNotificationConfiguration(
 				context(request, "CreateTaskPushNotificationConfig"), NO_TENANT, request.body(String.class),
 				request.pathVariable(TASK_ID)));
 	}
 
-	private ServerResponse getTaskPushNotificationConfiguration(ServerRequest request) {
+	public ServerResponse getTaskPushNotificationConfiguration(ServerRequest request) {
 		return respond(
 				this.restHandler.getTaskPushNotificationConfiguration(context(request, "GetTaskPushNotificationConfig"),
 						NO_TENANT, request.pathVariable(TASK_ID), request.pathVariable(CONFIG_ID)));
 	}
 
-	private ServerResponse listTaskPushNotificationConfigurations(ServerRequest request) {
+	public ServerResponse listTaskPushNotificationConfigurations(ServerRequest request) {
 		Integer pageSize = intParam(request, "pageSize");
 		return respond(this.restHandler.listTaskPushNotificationConfigurations(
 				context(request, "ListTaskPushNotificationConfigs"), NO_TENANT, request.pathVariable(TASK_ID),
 				(pageSize != null) ? pageSize : 0, request.param("pageToken").orElse("")));
 	}
 
-	private ServerResponse deleteTaskPushNotificationConfiguration(ServerRequest request) {
+	public ServerResponse deleteTaskPushNotificationConfiguration(ServerRequest request) {
 		return respond(this.restHandler.deleteTaskPushNotificationConfiguration(
 				context(request, "DeleteTaskPushNotificationConfig"), NO_TENANT, request.pathVariable(TASK_ID),
 				request.pathVariable(CONFIG_ID)));
 	}
 
-	private ServerResponse getExtendedAgentCard(ServerRequest request) {
+	public ServerResponse getExtendedAgentCard(ServerRequest request) {
 		return respond(this.restHandler.getExtendedAgentCard(context(request, "GetExtendedAgentCard"), NO_TENANT));
 	}
 

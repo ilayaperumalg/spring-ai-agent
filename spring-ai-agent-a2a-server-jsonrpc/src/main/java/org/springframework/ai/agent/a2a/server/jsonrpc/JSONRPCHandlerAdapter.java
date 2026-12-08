@@ -78,9 +78,6 @@ import org.jspecify.annotations.Nullable;
 
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.web.servlet.function.RequestPredicates;
-import org.springframework.web.servlet.function.RouterFunction;
-import org.springframework.web.servlet.function.RouterFunctions;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 
@@ -95,8 +92,6 @@ public final class JSONRPCHandlerAdapter {
 
 	private static final Log logger = LogFactory.getLog(JSONRPCHandlerAdapter.class);
 
-	public static final MediaType A2A_JSON = MediaType.parseMediaType("application/a2a+json");
-
 	// The key of the headers in the state of the call context, the same for the
 	// JSON-RPC and HTTP+JSON bindings of the SDK
 	private static final String HEADERS_KEY = "headers";
@@ -107,19 +102,9 @@ public final class JSONRPCHandlerAdapter {
 		this.jsonRpcHandler = jsonRpcHandler;
 	}
 
-	/**
-	 * Create the routes of the endpoints, delegating to the given handler.
-	 */
-	public static RouterFunction<ServerResponse> routerFunction(JSONRPCHandler jsonRpcHandler) {
-		JSONRPCHandlerAdapter router = new JSONRPCHandlerAdapter(jsonRpcHandler);
-		return RouterFunctions.route()
-			.POST("/", RequestPredicates.contentType(MediaType.APPLICATION_JSON), router::handleRequest)
-			.build();
-	}
-
 	public ServerResponse handleRequest(ServerRequest serverRequest) throws Exception {
 		String body = serverRequest.body(String.class);
-		ServerCallContext context = callContext(serverRequest.headers().asHttpHeaders(), TransportProtocol.JSONRPC);
+		ServerCallContext context = callContext(serverRequest.headers().asHttpHeaders());
 		// Declared outside the try block, so that errors after parsing keep the request
 		// id
 		A2ARequest<?> request = null;
@@ -214,7 +199,7 @@ public final class JSONRPCHandlerAdapter {
 	}
 
 	private static ServerResponse json(String body) {
-		return ServerResponse.ok().contentType(A2A_JSON).body(body);
+		return ServerResponse.ok().contentType(MediaType.APPLICATION_JSON).body(body);
 	}
 
 	private static String serializeResponse(A2AResponse<?> response) {
@@ -261,10 +246,10 @@ public final class JSONRPCHandlerAdapter {
 	/**
 	 * Create the call context of a request.
 	 */
-	static ServerCallContext callContext(HttpHeaders headers, TransportProtocol transport) {
+	static ServerCallContext callContext(HttpHeaders headers) {
 		Map<String, Object> state = new HashMap<>();
 		state.put(HEADERS_KEY, headers.toSingleValueMap());
-		state.put(ServerCallContext.TRANSPORT_KEY, transport);
+		state.put(ServerCallContext.TRANSPORT_KEY, TransportProtocol.JSONRPC);
 		// TODO: Add support for authenticated users
 		return new ServerCallContext(UnauthenticatedUser.INSTANCE, state,
 				A2AExtensions.getRequestedExtensions(headers.getOrEmpty(A2AHeaders.A2A_EXTENSIONS)),
