@@ -16,11 +16,7 @@
 
 package com.acme;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.LineNumberReader;
-import java.io.StringReader;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -41,7 +37,6 @@ import org.a2aproject.sdk.spec.TextPart;
 import org.springframework.ai.agent.Agent;
 import org.springframework.ai.agent.a2a.server.AgentExecutorAdapter;
 import org.springframework.ai.agent.a2a.server.ConvertingAgent;
-import org.springframework.ai.agent.a2a.server.ConvertingAgentBuilder;
 import org.springframework.ai.agent.a2a.server.RequestHandlerFactory;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -65,36 +60,30 @@ public class MyApp {
 			.defaultInputModes(List.of("text"))
 			.defaultOutputModes(List.of("text"))
 			.skills(List.of())
-			.supportedInterfaces(List.of( //
-					new AgentInterface("JSONRPC", "http://localhost:8888/"),
+			.supportedInterfaces(List.of(new AgentInterface("JSONRPC", "http://localhost:8888/"),
 					new AgentInterface("HTTP+JSON", "http://localhost:8888/"),
 					new AgentInterface("HTTP+JSON", "http://localhost:8888/", null, "0.3"),
-					new AgentInterface("GRPC", "http://localhost:8888/"),
+					new AgentInterface("GRPC", "localhost:8889"),
 					new AgentInterface("JSONRPC", "http://localhost:8888/", null, "0.3")))
 			.build();
 
-		AgentExecutor agentExecutor = (RequestContext context, AgentEmitter emitter) -> {
-			emitter.sendMessage("Echo " + context.getMessage()
-				.parts()
-				.stream()
-				.map(p -> ((TextPart) p).text())
-				.collect(Collectors.joining()));
-		};
+		AgentExecutor agentExecutor = (RequestContext context, AgentEmitter emitter) -> emitter.sendMessage("Echo "
+				+ context.getMessage().parts().stream().map(p -> ((TextPart) p).text()).collect(Collectors.joining()));
 		var handler = new RequestHandlerFactory(agentExecutor, executorService).requestHandler();
 		return Map.of(card, handler);
 	}
 
 	public static void main(String[] args) throws IOException {
-		SpringApplication.run(MyApp.class, new String[] { "--server.port=8888" });
+		SpringApplication.run(MyApp.class, new String[] { "--server.port=8888", "--a2a.grpc.port=8889" });
 	}
 
-	//@Bean
+	// @Bean
 	Pair turnMyAgentIOIntoA2A(Agent<?, ?> springAIAgent) {
-		var a2a = ConvertingAgent.builder(springAIAgent)
-				.build();
+		var a2a = ConvertingAgent.builder(springAIAgent).build();
 		return new Pair(null, new AgentExecutorAdapter(a2a));
 	}
 
-	record Pair(AgentCard agentCard, AgentExecutor agentExecutor) {}
+	record Pair(AgentCard agentCard, AgentExecutor agentExecutor) {
+	}
 
 }

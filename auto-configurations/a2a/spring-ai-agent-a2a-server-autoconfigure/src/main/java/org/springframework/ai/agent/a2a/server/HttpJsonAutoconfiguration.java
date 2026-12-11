@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.concurrent.Executor;
+import java.util.stream.Collectors;
 
 import org.a2aproject.sdk.common.A2AHeaders;
 import org.a2aproject.sdk.server.AgentCardCacheMetadata;
@@ -43,8 +44,6 @@ import org.springframework.web.servlet.function.RouterFunctions;
 import org.springframework.web.servlet.function.RouterFunctions.Builder;
 import org.springframework.web.servlet.function.ServerResponse;
 
-import static java.util.stream.Collectors.groupingBy;
-
 @ConditionalOnClass(RestHandlerAdapter.class)
 public class HttpJsonAutoconfiguration {
 
@@ -60,15 +59,12 @@ public class HttpJsonAutoconfiguration {
 		}
 	};
 
-
-
-
 	@Bean
-	public RouterFunction<ServerResponse> restRouting(Map<AgentCard, RequestHandler> agentDefinitions, Executor executor) {
+	public RouterFunction<ServerResponse> restRouting(Map<AgentCard, RequestHandler> agentDefinitions,
+			Executor executor) {
 		Builder routerFunction = RouterFunctions.route();
 
 		boolean registeredAtLeastOne = false;
-
 
 		for (Entry<AgentCard, RequestHandler> entry : agentDefinitions.entrySet()) {
 			var agentCard = entry.getKey();
@@ -76,7 +72,8 @@ public class HttpJsonAutoconfiguration {
 
 			Map<String, Map<String, List<AgentInterface>>> collisions = agentCard.supportedInterfaces()
 				.stream()
-				.collect(groupingBy(AgentInterface::url, groupingBy(AgentInterface::protocolVersion)));
+				.collect(Collectors.groupingBy(AgentInterface::url,
+						Collectors.groupingBy(AgentInterface::protocolVersion)));
 
 			for (AgentInterface supportedInterface : agentCard.supportedInterfaces()) {
 				if (TransportProtocol.HTTP_JSON.asString().equals(supportedInterface.protocolBinding())
@@ -93,7 +90,7 @@ public class HttpJsonAutoconfiguration {
 						Assert.notNull(sameUrlsameVersion, "true by design");
 						if (sameUrlsameVersion.size() > 1) {
 							// More than one binding on that URL+1.0 tuple, fail for now
-							//throw new IllegalStateException();
+							// throw new IllegalStateException();
 						}
 					}
 
@@ -115,7 +112,8 @@ public class HttpJsonAutoconfiguration {
 		}
 		if (registeredAtLeastOne) {
 			return routerFunction.build();
-		} else {
+		}
+		else {
 			return request -> Optional.empty();
 		}
 	}

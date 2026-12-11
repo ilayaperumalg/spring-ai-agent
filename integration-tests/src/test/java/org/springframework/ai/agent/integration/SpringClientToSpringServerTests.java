@@ -38,6 +38,8 @@ import org.a2aproject.sdk.client.transport.jsonrpc.JSONRPCTransport;
 import org.a2aproject.sdk.client.transport.jsonrpc.JSONRPCTransportConfigBuilder;
 import org.a2aproject.sdk.client.transport.rest.RestTransport;
 import org.a2aproject.sdk.client.transport.rest.RestTransportConfigBuilder;
+import org.a2aproject.sdk.jsonrpc.common.json.JsonProcessingException;
+import org.a2aproject.sdk.jsonrpc.common.json.JsonUtil;
 import org.a2aproject.sdk.server.AgentCardCacheMetadata;
 import org.a2aproject.sdk.server.agentexecution.AgentExecutor;
 import org.a2aproject.sdk.server.agentexecution.RequestContext;
@@ -67,7 +69,6 @@ import org.springframework.ai.agent.a2a.server.AgentExecutorAdapter;
 import org.springframework.ai.agent.a2a.server.ConvertingAgent;
 import org.springframework.ai.agent.a2a.server.grpc.A2AGrpcService;
 import org.springframework.ai.agent.a2a.server.httpjson.RestHandlerAdapter;
-import org.springframework.ai.agent.a2a.server.jsonrpc.AgentCardRouter;
 import org.springframework.ai.agent.a2a.server.jsonrpc.JSONRPCHandlerAdapter;
 import org.springframework.ai.agent.a2a.test.agent.TestAgents;
 import org.springframework.ai.agent.a2a.test.server.A2ATestServer;
@@ -83,10 +84,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.util.Assert;
 import org.springframework.web.servlet.function.RouterFunction;
+import org.springframework.web.servlet.function.RouterFunctions;
 import org.springframework.web.servlet.function.ServerResponse;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -297,21 +300,41 @@ class SpringClientToSpringServerTests {
 		@Bean
 		RouterFunction<ServerResponse> jsonRpcRouter(AgentCard agentCard, A2ATestServer a2aTestServer,
 				ExecutorService a2aThreads) {
-			return JSONRPCHandlerAdapter
-				.routerFunction(new JSONRPCHandler(agentCard, a2aTestServer.requestHandler(), a2aThreads));
+			JSONRPCHandlerAdapter adapter = new JSONRPCHandlerAdapter(
+					new JSONRPCHandler(agentCard, a2aTestServer.requestHandler(), a2aThreads));
+			return RouterFunctions.route().POST("/", adapter::handleRequest).build();
 		}
 
 		@Bean
 		RouterFunction<ServerResponse> httpJsonRouter(AgentCard agentCard, A2ATestServer a2aTestServer,
 				ExecutorService a2aThreads) {
-			return RestHandlerAdapter.routerFunction(
+			RestHandlerAdapter adapter = new RestHandlerAdapter(
 					new RestHandler(agentCard, new AgentCardCacheMetadata(agentCard, new DefaultValuesConfigProvider()),
 							a2aTestServer.requestHandler(), a2aThreads));
+			return RouterFunctions.route()
+				.POST("/message:send", adapter::sendMessage)
+				.POST("/message:stream", adapter::sendStreamingMessage)
+				.GET("/tasks/{taskId}", adapter::getTask)
+				.POST("/tasks/{taskId}:cancel", adapter::cancelTask)
+				.POST("/tasks/{taskId}:subscribe", adapter::subscribeToTask)
+				.GET("/tasks", adapter::listTasks)
+				.POST("/tasks/{taskId}/pushNotificationConfigs", adapter::createTaskPushNotificationConfiguration)
+				.GET("/tasks/{taskId}/pushNotificationConfigs/{configId}",
+						adapter::getTaskPushNotificationConfiguration)
+				.GET("/tasks/{taskId}/pushNotificationConfigs", adapter::listTaskPushNotificationConfigurations)
+				.DELETE("/tasks/{taskId}/pushNotificationConfigs/{configId}",
+						adapter::deleteTaskPushNotificationConfiguration)
+				.GET("/extendedAgentCard", adapter::getExtendedAgentCard)
+				.build();
 		}
 
 		@Bean
-		RouterFunction<ServerResponse> agentCardRouter(AgentCard agentCard) {
-			return AgentCardRouter.routerFunction(agentCard);
+		RouterFunction<ServerResponse> agentCardRouter(AgentCard agentCard) throws JsonProcessingException {
+			String json = JsonUtil.toJson(agentCard);
+			return RouterFunctions.route()
+				.GET("/.well-known/agent-card.json",
+						request -> ServerResponse.ok().contentType(MediaType.APPLICATION_JSON).body(json))
+				.build();
 		}
 
 		@Bean(destroyMethod = "shutdownNow")

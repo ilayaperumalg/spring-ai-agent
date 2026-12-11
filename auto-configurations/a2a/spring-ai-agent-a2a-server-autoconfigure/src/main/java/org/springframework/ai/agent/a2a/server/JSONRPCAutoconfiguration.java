@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.concurrent.Executor;
+import java.util.stream.Collectors;
 
 import org.a2aproject.sdk.common.A2AHeaders;
 import org.a2aproject.sdk.server.requesthandlers.RequestHandler;
@@ -41,13 +42,12 @@ import org.springframework.web.servlet.function.RouterFunctions;
 import org.springframework.web.servlet.function.RouterFunctions.Builder;
 import org.springframework.web.servlet.function.ServerResponse;
 
-import static java.util.stream.Collectors.groupingBy;
-
 @ConditionalOnClass(JSONRPCHandlerAdapter.class)
 public class JSONRPCAutoconfiguration {
 
 	@Bean
-	public RouterFunction<ServerResponse> jsonrpcRouting(Map<AgentCard, RequestHandler> agentDefinitions, Executor executor) {
+	public RouterFunction<ServerResponse> jsonrpcRouting(Map<AgentCard, RequestHandler> agentDefinitions,
+			Executor executor) {
 		Builder routerFunction = RouterFunctions.route();
 
 		boolean registeredAtLeastOne = false;
@@ -61,17 +61,14 @@ public class JSONRPCAutoconfiguration {
 			// 1. http://my.server/some/endpoint => REST => 1.0
 			// 1. http://my.server/some/endpoint => JSONRPC => 0.3
 
-
 			// 1. http://my.server/some/endpoint => JSONRPC => 0.3
-
-
-
 
 			// 2. http://my.server/some/endpoint => HTTP+REST
 
 			Map<String, Map<String, List<AgentInterface>>> collisions = agentCard.supportedInterfaces()
 				.stream()
-				.collect(groupingBy(AgentInterface::url, groupingBy(AgentInterface::protocolVersion)));
+				.collect(Collectors.groupingBy(AgentInterface::url,
+						Collectors.groupingBy(AgentInterface::protocolVersion)));
 
 			for (AgentInterface supportedInterface : agentCard.supportedInterfaces()) {
 				if (TransportProtocol.JSONRPC.asString().equals(supportedInterface.protocolBinding())
@@ -88,7 +85,7 @@ public class JSONRPCAutoconfiguration {
 						Assert.notNull(sameUrlsameVersion, "true by design");
 						if (sameUrlsameVersion.size() > 1) {
 							// More than one binding on that URL+1.0 tuple, fail for now
-							//throw new IllegalStateException();
+							// throw new IllegalStateException();
 						}
 					}
 
@@ -103,7 +100,8 @@ public class JSONRPCAutoconfiguration {
 		}
 		if (registeredAtLeastOne) {
 			return routerFunction.build();
-		} else {
+		}
+		else {
 			return request -> Optional.empty();
 		}
 	}

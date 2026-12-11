@@ -37,10 +37,13 @@ public class AgentCardAutoConfiguration {
 		if (agentDefinitions.size() == 1) {
 			AgentCard card = agentDefinitions.keySet().iterator().next();
 			return RouterFunctions.route()
-					.GET(".well-known/agent-card.json", req -> ServerResponse.ok().contentType(MediaType.APPLICATION_JSON).body(card))
-					.build();
-		} else {
+				.GET(".well-known/agent-card.json",
+						req -> ServerResponse.ok().contentType(MediaType.APPLICATION_JSON).body(card))
+				.build();
+		}
+		else {
 			return request -> Optional.empty();
 		}
 	}
+
 }
