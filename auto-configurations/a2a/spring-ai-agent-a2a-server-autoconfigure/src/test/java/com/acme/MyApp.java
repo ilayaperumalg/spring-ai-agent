@@ -25,6 +25,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
+import io.grpc.BindableService;
 import org.a2aproject.sdk.server.agentexecution.AgentExecutor;
 import org.a2aproject.sdk.server.agentexecution.RequestContext;
 import org.a2aproject.sdk.server.requesthandlers.RequestHandler;
@@ -71,6 +72,12 @@ public class MyApp {
 				+ context.getMessage().parts().stream().map(p -> ((TextPart) p).text()).collect(Collectors.joining()));
 		var handler = new RequestHandlerFactory(agentExecutor, executorService).requestHandler();
 		return Map.of(card, handler);
+	}
+
+	@Bean
+	String foo(BindableService here) {
+		System.out.println("Here? " + here);
+		return "hello";
 	}
 
 	public static void main(String[] args) throws IOException {

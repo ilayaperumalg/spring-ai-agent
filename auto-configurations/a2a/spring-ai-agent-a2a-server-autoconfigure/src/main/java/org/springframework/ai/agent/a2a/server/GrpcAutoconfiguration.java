@@ -20,8 +20,10 @@ import java.io.IOException;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.UUID;
 import java.util.concurrent.Executor;
 
+import io.grpc.BindableService;
 import io.grpc.Server;
 import io.grpc.ServerBuilder;
 import org.a2aproject.sdk.server.requesthandlers.RequestHandler;
@@ -33,10 +35,15 @@ import org.apache.commons.logging.LogFactory;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.ai.agent.a2a.server.grpc.A2AGrpcService;
+import org.springframework.beans.factory.BeanRegistrar;
+import org.springframework.beans.factory.BeanRegistry;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.support.BeanDefinitionBuilder;
+import org.springframework.beans.factory.support.BeanDefinitionRegistryPostProcessor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.env.Environment;
 
 /**
  * Starts a gRPC server serving the agent cards that have a gRPC 1.0 interface. The server
@@ -50,31 +57,30 @@ public class GrpcAutoconfiguration {
 
 	private static final Log logger = LogFactory.getLog(GrpcAutoconfiguration.class);
 
-	@Bean(destroyMethod = "shutdownNow")
-	@ConditionalOnMissingBean(Server.class)
-	public @Nullable Server grpcServer(Map<AgentCard, RequestHandler> agentDefinitions, Executor executor,
-			@Value("${a2a.grpc.port:9090}") int port) throws IOException {
-		ServerBuilder<?> serverBuilder = null;
 
-		for (Entry<AgentCard, RequestHandler> entry : agentDefinitions.entrySet()) {
-			AgentCard agentCard = entry.getKey();
-			for (AgentInterface supportedInterface : agentCard.supportedInterfaces()) {
-				if (TransportProtocol.GRPC.asString().equals(supportedInterface.protocolBinding())
-						&& "1.0".equals(supportedInterface.protocolVersion())) {
-					if (serverBuilder == null) {
-						serverBuilder = ServerBuilder.forPort(port);
+	@Bean
+	public BeanDefinitionRegistryPostProcessor grpcServer(Map<AgentCard, RequestHandler> agentDefinitions, Executor executor) {
+
+		return registry -> {
+			for (Entry<AgentCard, RequestHandler> entry : agentDefinitions.entrySet()) {
+				AgentCard agentCard = entry.getKey();
+				for (AgentInterface supportedInterface : agentCard.supportedInterfaces()) {
+					if (TransportProtocol.GRPC.asString().equals(supportedInterface.protocolBinding())
+							&& "1.0".equals(supportedInterface.protocolVersion())) {
+
+						registry.registerBeanDefinition(UUID.randomUUID().toString(), BeanDefinitionBuilder.genericBeanDefinition(A2AGrpcService.class)
+								.addConstructorArgValue(entry.getValue())
+								.addConstructorArgValue(agentCard)
+								.addConstructorArgValue(executor)
+								.getBeanDefinition()
+						);
 					}
-					if (supportedInterface.url().toLowerCase(Locale.ROOT).startsWith("https://")) {
-						logger.warn("The agent card '" + agentCard.name() + "' advertises the gRPC interface "
-								+ supportedInterface.url() + ", but the gRPC server does not use TLS: terminate TLS "
-								+ "in front of it, or define your own Server bean");
-					}
-					serverBuilder.addService(new A2AGrpcService(entry.getValue(), agentCard, executor));
 				}
 			}
-		}
-		// No gRPC interface, no server
-		return (serverBuilder != null) ? serverBuilder.build().start() : null;
+
+		};
 	}
+
+
 
 }
