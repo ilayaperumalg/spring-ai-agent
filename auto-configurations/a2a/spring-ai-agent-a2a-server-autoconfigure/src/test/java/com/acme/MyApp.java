@@ -18,7 +18,6 @@ package com.acme;
 
 import java.io.IOException;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -28,16 +27,13 @@ import java.util.stream.Collectors;
 import io.grpc.BindableService;
 import org.a2aproject.sdk.server.agentexecution.AgentExecutor;
 import org.a2aproject.sdk.server.agentexecution.RequestContext;
-import org.a2aproject.sdk.server.requesthandlers.RequestHandler;
 import org.a2aproject.sdk.server.tasks.AgentEmitter;
 import org.a2aproject.sdk.spec.AgentCapabilities;
 import org.a2aproject.sdk.spec.AgentCard;
 import org.a2aproject.sdk.spec.AgentInterface;
 import org.a2aproject.sdk.spec.TextPart;
 
-import org.springframework.ai.agent.Agent;
-import org.springframework.ai.agent.a2a.server.AgentExecutorAdapter;
-import org.springframework.ai.agent.a2a.server.ConvertingAgent;
+import org.springframework.ai.agent.a2a.server.A2AServerAgent;
 import org.springframework.ai.agent.a2a.server.RequestHandlerFactory;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -52,7 +48,7 @@ public class MyApp {
 	}
 
 	@Bean
-	public Map<AgentCard, RequestHandler> myCards(ExecutorService executorService) {
+	public A2AServerAgent myAgent(ExecutorService executorService) {
 		AgentCard card = AgentCard.builder()
 			.name("test-agent")
 			.description("Agent under test")
@@ -70,8 +66,7 @@ public class MyApp {
 
 		AgentExecutor agentExecutor = (RequestContext context, AgentEmitter emitter) -> emitter.sendMessage("Echo "
 				+ context.getMessage().parts().stream().map(p -> ((TextPart) p).text()).collect(Collectors.joining()));
-		var handler = new RequestHandlerFactory(agentExecutor, executorService).requestHandler();
-		return Map.of(card, handler);
+		return new A2AServerAgent(card, new RequestHandlerFactory(agentExecutor, executorService).requestHandler());
 	}
 
 	@Bean
@@ -82,15 +77,6 @@ public class MyApp {
 
 	public static void main(String[] args) throws IOException {
 		SpringApplication.run(MyApp.class, new String[] { "--server.port=8888", "--a2a.grpc.port=8889" });
-	}
-
-	// @Bean
-	Pair turnMyAgentIOIntoA2A(Agent<?, ?> springAIAgent) {
-		var a2a = ConvertingAgent.builder(springAIAgent).build();
-		return new Pair(null, new AgentExecutorAdapter(a2a));
-	}
-
-	record Pair(AgentCard agentCard, AgentExecutor agentExecutor) {
 	}
 
 }

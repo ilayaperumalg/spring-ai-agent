@@ -17,11 +17,8 @@
 package org.springframework.ai.agent.a2a.server;
 
 import java.util.List;
-import java.util.Map;
-import java.util.Map.Entry;
 import java.util.concurrent.Executor;
 
-import org.a2aproject.sdk.server.requesthandlers.RequestHandler;
 import org.a2aproject.sdk.spec.AgentCard;
 import org.a2aproject.sdk.spec.AgentInterface;
 import org.a2aproject.sdk.spec.TransportProtocol;
@@ -42,12 +39,11 @@ import org.springframework.context.annotation.Bean;
 public class GrpcAutoconfiguration {
 
 	@Bean
-	public BeanDefinitionRegistryPostProcessor grpcServer(Map<AgentCard, RequestHandler> agentDefinitions,
-			Executor executor) {
+	public BeanDefinitionRegistryPostProcessor grpcServer(List<A2AServerAgent> agents, Executor executor) {
 
 		return registry -> {
-			for (Entry<AgentCard, RequestHandler> entry : agentDefinitions.entrySet()) {
-				AgentCard agentCard = entry.getKey();
+			for (A2AServerAgent agent : agents) {
+				AgentCard agentCard = agent.agentCard();
 				List<AgentInterface> interfaces = agentCard.supportedInterfaces();
 				for (int i = 0; i < interfaces.size(); i++) {
 					AgentInterface supportedInterface = interfaces.get(i);
@@ -56,7 +52,7 @@ public class GrpcAutoconfiguration {
 
 						registry.registerBeanDefinition(agentCard.name() + "-" + i,
 								BeanDefinitionBuilder.genericBeanDefinition(A2AGrpcService.class)
-									.addConstructorArgValue(entry.getValue())
+									.addConstructorArgValue(agent.requestHandler())
 									.addConstructorArgValue(agentCard)
 									.addConstructorArgValue(executor)
 									.getBeanDefinition());

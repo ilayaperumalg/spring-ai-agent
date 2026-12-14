@@ -16,9 +16,7 @@
 
 package org.springframework.ai.agent.a2a.server;
 
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
@@ -30,15 +28,13 @@ import org.a2aproject.sdk.spec.AgentInterface;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.ai.agent.a2a.server.grpc.A2AGrpcService;
-import org.springframework.beans.factory.support.BeanDefinitionRegistry;
-import org.springframework.beans.factory.support.RootBeanDefinition;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.ResolvableType;
+import org.springframework.context.support.GenericApplicationContext;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -115,17 +111,11 @@ class GrpcAutoconfigurationTests {
 
 	private static ApplicationContextInitializer<ConfigurableApplicationContext> registerCards(AgentCard... cards) {
 		return context -> {
-			RootBeanDefinition definition = new RootBeanDefinition();
-			definition
-				.setTargetType(ResolvableType.forClassWithGenerics(Map.class, AgentCard.class, RequestHandler.class));
-			definition.setInstanceSupplier(() -> {
-				Map<AgentCard, RequestHandler> definitions = new LinkedHashMap<>();
-				for (AgentCard card : cards) {
-					definitions.put(card, HANDLER);
-				}
-				return definitions;
-			});
-			((BeanDefinitionRegistry) context).registerBeanDefinition("cards", definition);
+			for (int i = 0; i < cards.length; i++) {
+				AgentCard card = cards[i];
+				((GenericApplicationContext) context).registerBean("agent" + i, A2AServerAgent.class,
+						() -> new A2AServerAgent(card, HANDLER));
+			}
 		};
 	}
 

@@ -19,7 +19,6 @@ package org.springframework.ai.agent.a2a.server;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
-import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
@@ -27,8 +26,6 @@ import java.util.stream.Collectors;
 import org.a2aproject.sdk.common.A2AHeaders;
 import org.a2aproject.sdk.server.AgentCardCacheMetadata;
 import org.a2aproject.sdk.server.config.A2AConfigProvider;
-import org.a2aproject.sdk.server.requesthandlers.RequestHandler;
-import org.a2aproject.sdk.spec.AgentCard;
 import org.a2aproject.sdk.spec.AgentInterface;
 import org.a2aproject.sdk.spec.TransportProtocol;
 import org.a2aproject.sdk.transport.rest.handler.RestHandler;
@@ -60,15 +57,14 @@ public class HttpJsonAutoconfiguration {
 	};
 
 	@Bean
-	public RouterFunction<ServerResponse> restRouting(Map<AgentCard, RequestHandler> agentDefinitions,
-			Executor executor) {
+	public RouterFunction<ServerResponse> restRouting(List<A2AServerAgent> agents, Executor executor) {
 		Builder routerFunction = RouterFunctions.route();
 
 		boolean registeredAtLeastOne = false;
 
-		for (Entry<AgentCard, RequestHandler> entry : agentDefinitions.entrySet()) {
-			var agentCard = entry.getKey();
-			var requestHandler = entry.getValue();
+		for (A2AServerAgent agent : agents) {
+			var agentCard = agent.agentCard();
+			var requestHandler = agent.requestHandler();
 
 			Map<String, Map<String, List<AgentInterface>>> collisions = agentCard.supportedInterfaces()
 				.stream()

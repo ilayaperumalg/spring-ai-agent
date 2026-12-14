@@ -19,14 +19,11 @@ package org.springframework.ai.agent.a2a.server;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
-import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 
 import org.a2aproject.sdk.common.A2AHeaders;
-import org.a2aproject.sdk.server.requesthandlers.RequestHandler;
-import org.a2aproject.sdk.spec.AgentCard;
 import org.a2aproject.sdk.spec.AgentInterface;
 import org.a2aproject.sdk.spec.TransportProtocol;
 import org.a2aproject.sdk.transport.jsonrpc.handler.JSONRPCHandler;
@@ -46,15 +43,14 @@ import org.springframework.web.servlet.function.ServerResponse;
 public class JSONRPCAutoconfiguration {
 
 	@Bean
-	public RouterFunction<ServerResponse> jsonrpcRouting(Map<AgentCard, RequestHandler> agentDefinitions,
-			Executor executor) {
+	public RouterFunction<ServerResponse> jsonrpcRouting(List<A2AServerAgent> agents, Executor executor) {
 		Builder routerFunction = RouterFunctions.route();
 
 		boolean registeredAtLeastOne = false;
 
-		for (Entry<AgentCard, RequestHandler> entry : agentDefinitions.entrySet()) {
-			var agentCard = entry.getKey();
-			var requestHandler = entry.getValue();
+		for (A2AServerAgent agent : agents) {
+			var agentCard = agent.agentCard();
+			var requestHandler = agent.requestHandler();
 
 			// Card says
 			// 1. http://my.server/some/endpoint => JSONRPC => 1.0

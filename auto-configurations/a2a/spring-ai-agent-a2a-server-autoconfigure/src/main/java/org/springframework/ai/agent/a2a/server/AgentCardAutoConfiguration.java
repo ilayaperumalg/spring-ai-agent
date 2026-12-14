@@ -16,10 +16,9 @@
 
 package org.springframework.ai.agent.a2a.server;
 
-import java.util.Map;
+import java.util.List;
 import java.util.Optional;
 
-import org.a2aproject.sdk.server.requesthandlers.RequestHandler;
 import org.a2aproject.sdk.spec.AgentCard;
 
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -33,9 +32,9 @@ import org.springframework.web.servlet.function.ServerResponse;
 public class AgentCardAutoConfiguration {
 
 	@Bean
-	public RouterFunction<ServerResponse> cardRouting(Map<AgentCard, RequestHandler> agentDefinitions) {
-		if (agentDefinitions.size() == 1) {
-			AgentCard card = agentDefinitions.keySet().iterator().next();
+	public RouterFunction<ServerResponse> cardRouting(List<A2AServerAgent> agents) {
+		if (agents.size() == 1) {
+			AgentCard card = agents.get(0).agentCard();
 			return RouterFunctions.route()
 				.GET(".well-known/agent-card.json",
 						req -> ServerResponse.ok().contentType(MediaType.APPLICATION_JSON).body(card))
