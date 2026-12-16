@@ -33,7 +33,7 @@ import org.a2aproject.sdk.spec.AgentCard;
 import org.a2aproject.sdk.spec.AgentInterface;
 import org.a2aproject.sdk.spec.TextPart;
 
-import org.springframework.ai.agent.a2a.server.A2AServerAgent;
+import org.springframework.ai.agent.a2a.server.AdvertisedAgent;
 import org.springframework.ai.agent.a2a.server.RequestHandlerFactory;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -48,7 +48,7 @@ public class MyApp {
 	}
 
 	@Bean
-	public A2AServerAgent myAgent(ExecutorService executorService) {
+	public AdvertisedAgent myAgent(ExecutorService executorService) {
 		AgentCard card = AgentCard.builder()
 			.name("test-agent")
 			.description("Agent under test")
@@ -66,7 +66,7 @@ public class MyApp {
 
 		AgentExecutor agentExecutor = (RequestContext context, AgentEmitter emitter) -> emitter.sendMessage("Echo "
 				+ context.getMessage().parts().stream().map(p -> ((TextPart) p).text()).collect(Collectors.joining()));
-		return new A2AServerAgent(card, new RequestHandlerFactory(agentExecutor, executorService).requestHandler());
+		return new AdvertisedAgent(card, new RequestHandlerFactory(agentExecutor, executorService).requestHandler());
 	}
 
 	@Bean

@@ -16,7 +16,8 @@
 
 package org.springframework.ai.agent.a2a.server;
 
-import java.util.List;
+import java.nio.charset.StandardCharsets;
+import java.util.Collection;
 import java.util.Optional;
 
 import org.a2aproject.sdk.spec.AgentCard;
@@ -26,23 +27,34 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
 import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.RouterFunctions;
+import org.springframework.web.servlet.function.RouterFunctions.Builder;
 import org.springframework.web.servlet.function.ServerResponse;
+import org.springframework.web.util.UriUtils;
 
 @AutoConfiguration
 public class AgentCardAutoConfiguration {
 
+	private static final String CARD_PATH = ".well-known/agent-card.json";
+
+	/**
+	 * Serve the card of a single agent at {@code /.well-known/agent-card.json}. With
+	 * several agents, serve each card at
+	 * {@code /{agentName}/.well-known/agent-card.json}.
+	 */
 	@Bean
-	public RouterFunction<ServerResponse> cardRouting(List<A2AServerAgent> agents) {
-		if (agents.size() == 1) {
-			AgentCard card = agents.get(0).agentCard();
-			return RouterFunctions.route()
-				.GET(".well-known/agent-card.json",
-						req -> ServerResponse.ok().contentType(MediaType.APPLICATION_JSON).body(card))
-				.build();
-		}
-		else {
+	public RouterFunction<ServerResponse> cardRouting(Collection<AdvertisedAgent> agents) {
+		if (agents.isEmpty()) {
 			return request -> Optional.empty();
 		}
+		Builder routes = RouterFunctions.route();
+		boolean single = agents.size() == 1;
+		for (AdvertisedAgent agent : agents) {
+			AgentCard card = agent.agentCard();
+			String path = single ? CARD_PATH
+					: UriUtils.encodePathSegment(card.name(), StandardCharsets.UTF_8) + "/" + CARD_PATH;
+			routes.GET(path, req -> ServerResponse.ok().contentType(MediaType.APPLICATION_JSON).body(card));
+		}
+		return routes.build();
 	}
 
 }

@@ -17,6 +17,7 @@
 package org.springframework.ai.agent.a2a.server;
 
 import java.net.URI;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -57,12 +58,12 @@ public class HttpJsonAutoconfiguration {
 	};
 
 	@Bean
-	public RouterFunction<ServerResponse> restRouting(List<A2AServerAgent> agents, Executor executor) {
+	public RouterFunction<ServerResponse> restRouting(Collection<AdvertisedAgent> agents, Executor executor) {
 		Builder routerFunction = RouterFunctions.route();
 
 		boolean registeredAtLeastOne = false;
 
-		for (A2AServerAgent agent : agents) {
+		for (AdvertisedAgent agent : agents) {
 			var agentCard = agent.agentCard();
 			var requestHandler = agent.requestHandler();
 

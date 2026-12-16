@@ -45,6 +45,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class GrpcAutoconfigurationTests {
 
+	private static final String PREFIX = A2AGrpcService.class.getName() + "#";
+
 	private static final RequestHandler HANDLER = new RequestHandlerFactory(
 			(AgentExecutor) (context, emitter) -> emitter.sendMessage("Echo"), Executors.newCachedThreadPool())
 		.requestHandler();
@@ -65,8 +67,8 @@ class GrpcAutoconfigurationTests {
 			.withInitializer(registerCards(card("hello", new AgentInterface("GRPC", "localhost:9090")),
 					card("bonjour", new AgentInterface("GRPC", "localhost:9091"),
 							new AgentInterface("GRPC", "localhost:9092"))))
-			.run(context -> assertThat(context.getBeansOfType(A2AGrpcService.class)).containsOnlyKeys("hello-0",
-					"bonjour-0", "bonjour-1"));
+			.run(context -> assertThat(context.getBeansOfType(A2AGrpcService.class))
+				.containsOnlyKeys(PREFIX + "hello-0", PREFIX + "bonjour-0", PREFIX + "bonjour-1"));
 	}
 
 	@Test
@@ -82,7 +84,8 @@ class GrpcAutoconfigurationTests {
 		this.contextRunner
 			.withInitializer(registerCards(card("agent", new AgentInterface("JSONRPC", "http://localhost:8080/"),
 					new AgentInterface("GRPC", "localhost:9090"))))
-			.run(context -> assertThat(context.getBeansOfType(A2AGrpcService.class)).containsOnlyKeys("agent-1"));
+			.run(context -> assertThat(context.getBeansOfType(A2AGrpcService.class))
+				.containsOnlyKeys(PREFIX + "agent-1"));
 	}
 
 	@Test
@@ -92,7 +95,18 @@ class GrpcAutoconfigurationTests {
 					card("agent", new AgentInterface("GRPC", "localhost:9091"))))
 			.run(context -> assertThat(context).hasFailed()
 				.getFailure()
-				.hasStackTraceContaining("Invalid bean definition with name 'agent-0'"));
+				.hasStackTraceContaining("Invalid bean definition with name '" + PREFIX + "agent-0'"));
+	}
+
+	@Test
+	void aUserBeanNamedLikeTheCardAndInterfaceDoesNotCollide() {
+		this.contextRunner.withBean("agent-0", String.class, () -> "mine")
+			.withInitializer(registerCards(card("agent", new AgentInterface("GRPC", "localhost:9090"))))
+			.run(context -> {
+				assertThat(context).hasNotFailed();
+				assertThat(context.getBeansOfType(A2AGrpcService.class)).hasSize(1);
+				assertThat(context.getBean("agent-0")).isEqualTo("mine");
+			});
 	}
 
 	@Test
@@ -113,8 +127,8 @@ class GrpcAutoconfigurationTests {
 		return context -> {
 			for (int i = 0; i < cards.length; i++) {
 				AgentCard card = cards[i];
-				((GenericApplicationContext) context).registerBean("agent" + i, A2AServerAgent.class,
-						() -> new A2AServerAgent(card, HANDLER));
+				((GenericApplicationContext) context).registerBean("agent" + i, AdvertisedAgent.class,
+						() -> new AdvertisedAgent(card, HANDLER));
 			}
 		};
 	}

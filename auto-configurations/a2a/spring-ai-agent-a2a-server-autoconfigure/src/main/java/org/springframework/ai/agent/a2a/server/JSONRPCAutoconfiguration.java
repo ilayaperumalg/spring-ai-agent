@@ -17,6 +17,7 @@
 package org.springframework.ai.agent.a2a.server;
 
 import java.net.URI;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -43,12 +44,12 @@ import org.springframework.web.servlet.function.ServerResponse;
 public class JSONRPCAutoconfiguration {
 
 	@Bean
-	public RouterFunction<ServerResponse> jsonrpcRouting(List<A2AServerAgent> agents, Executor executor) {
+	public RouterFunction<ServerResponse> jsonrpcRouting(Collection<AdvertisedAgent> agents, Executor executor) {
 		Builder routerFunction = RouterFunctions.route();
 
 		boolean registeredAtLeastOne = false;
 
-		for (A2AServerAgent agent : agents) {
+		for (AdvertisedAgent agent : agents) {
 			var agentCard = agent.agentCard();
 			var requestHandler = agent.requestHandler();
 

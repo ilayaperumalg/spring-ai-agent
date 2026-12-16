@@ -25,6 +25,8 @@ import org.a2aproject.sdk.spec.Artifact;
 import org.a2aproject.sdk.spec.Part;
 
 import org.springframework.ai.agent.Agent;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.core.ResolvableType;
 
 /**
  * An agent exposed as an A2A server: declare one bean of this type per agent to expose,
@@ -36,18 +38,28 @@ import org.springframework.ai.agent.Agent;
  * @param requestHandler the handler running the agent
  * @author Ilayaperumal Gopinathan
  */
-public record A2AServerAgent(AgentCard agentCard, RequestHandler requestHandler) {
+public record AdvertisedAgent(AgentCard agentCard, RequestHandler requestHandler) {
+
+	private static final ResolvableType PARTS = ResolvableType.forType(new ParameterizedTypeReference<List<Part<?>>>() {
+	});
+
+	private static final ResolvableType ARTIFACTS = ResolvableType
+		.forType(new ParameterizedTypeReference<List<Artifact>>() {
+		});
 
 	/**
 	 * Expose any Spring AI agent. Its input and output are converted to and from A2A
-	 * parts with the defaults of {@link ConvertingAgent}, unless it already is a
-	 * {@link ConvertingAgent}, built with its own converters.
+	 * parts with the defaults of {@link ConvertingAgent}, unless it already exposes A2A
+	 * types (a list of parts in, a list of artifacts out), as a {@link ConvertingAgent}
+	 * built with its own converters does.
 	 */
 	@SuppressWarnings("unchecked")
-	public static A2AServerAgent of(AgentCard agentCard, Agent<?, ?> agent, ExecutorService executorService) {
-		Agent<List<Part<?>>, List<Artifact>> a2aAgent = (agent instanceof ConvertingAgent)
-				? (Agent<List<Part<?>>, List<Artifact>>) agent : ConvertingAgent.builder(agent).build();
-		return new A2AServerAgent(agentCard,
+	public static AdvertisedAgent of(AgentCard agentCard, Agent<?, ?> agent, ExecutorService executorService) {
+		boolean exposesA2ATypes = PARTS.isAssignableFrom(ResolvableType.forType(agent.getInputType()))
+				&& ARTIFACTS.isAssignableFrom(ResolvableType.forType(agent.getOutputType()));
+		Agent<List<Part<?>>, List<Artifact>> a2aAgent = exposesA2ATypes ? (Agent<List<Part<?>>, List<Artifact>>) agent
+				: ConvertingAgent.builder(agent).build();
+		return new AdvertisedAgent(agentCard,
 				new RequestHandlerFactory(new AgentExecutorAdapter(a2aAgent), executorService).requestHandler());
 	}
 
