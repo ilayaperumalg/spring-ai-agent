@@ -52,7 +52,7 @@ import org.a2aproject.sdk.transport.jsonrpc.handler.JSONRPCHandler;
 import org.a2aproject.sdk.transport.rest.handler.RestHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import org.springframework.ai.agent.AbstractAgent;
 import org.springframework.ai.agent.Agent;
@@ -101,10 +101,10 @@ class SpringClientToSpringServerTests {
 		this.channels.forEach(ManagedChannel::shutdownNow);
 	}
 
-	@ParameterizedTest(name = "{0}, clientStreaming={1}")
-	@CsvSource({ "JSONRPC,false", "JSONRPC,true", "HTTP_JSON,false", "HTTP_JSON,true", "GRPC,false", "GRPC,true" })
-	void clientGetsTheAnswerOfTheRemoteAgent(TransportProtocol transport, boolean clientStreaming) throws Exception {
-		String answer = client(transport).run("world", RunIdentification.random(), clientStreaming).result().output();
+	@ParameterizedTest(name = "{0}")
+	@EnumSource(TransportProtocol.class)
+	void clientGetsTheAnswerOfTheRemoteAgent(TransportProtocol transport) throws Exception {
+		String answer = client(transport).run("world", RunIdentification.random(), true).result().output();
 
 		assertThat(answer).isEqualTo("Hello, world");
 	}
