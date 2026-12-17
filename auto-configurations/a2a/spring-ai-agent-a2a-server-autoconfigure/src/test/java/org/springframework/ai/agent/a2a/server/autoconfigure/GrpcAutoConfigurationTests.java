@@ -20,7 +20,6 @@ import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
-import org.a2aproject.sdk.server.agentexecution.AgentExecutor;
 import org.a2aproject.sdk.server.requesthandlers.RequestHandler;
 import org.a2aproject.sdk.spec.AgentCapabilities;
 import org.a2aproject.sdk.spec.AgentCard;
@@ -47,9 +46,8 @@ class GrpcAutoConfigurationTests {
 
 	private static final String PREFIX = A2AGrpcService.class.getName() + "#";
 
-	private static final RequestHandler HANDLER = new RequestHandlerFactory(
-			(AgentExecutor) (context, emitter) -> emitter.sendMessage("Echo"), Executors.newCachedThreadPool())
-		.requestHandler();
+	private static final RequestHandler HANDLER = RequestHandlerUtils
+		.createRequestHandler((context, emitter) -> emitter.sendMessage("Echo"), Executors.newCachedThreadPool());
 
 	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
 		.withConfiguration(AutoConfigurations.of(GrpcAutoConfiguration.class))

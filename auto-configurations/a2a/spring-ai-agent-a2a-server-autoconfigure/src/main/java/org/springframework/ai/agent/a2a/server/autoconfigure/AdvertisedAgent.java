@@ -23,14 +23,12 @@ import org.a2aproject.sdk.server.requesthandlers.RequestHandler;
 import org.a2aproject.sdk.spec.AgentCard;
 import org.a2aproject.sdk.spec.Artifact;
 import org.a2aproject.sdk.spec.Part;
-import org.jspecify.annotations.Nullable;
 
 import org.springframework.ai.agent.Agent;
 import org.springframework.ai.agent.a2a.server.AgentExecutorAdapter;
 import org.springframework.ai.agent.a2a.server.ConvertingAgent;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.core.ResolvableType;
-import org.springframework.util.Assert;
 
 /**
  * An agent exposed as an A2A server: declare one bean of this type per agent to expose,
@@ -38,10 +36,12 @@ import org.springframework.util.Assert;
  * The request handler is shared by the transports, so that a task is visible over all of
  * them.
  *
+ * @param agentCard the card of the agent, whose interfaces tell where it is served
+ * @param requestHandler the handler running the agent
  * @author Ilayaperumal Gopinathan
  * @author Eric Bottard
  */
-public final class AdvertisedAgent implements AutoCloseable {
+public record AdvertisedAgent(AgentCard agentCard, RequestHandler requestHandler) {
 
 	private static final ResolvableType PARTS = ResolvableType.forType(new ParameterizedTypeReference<List<Part<?>>>() {
 	});
@@ -49,30 +49,6 @@ public final class AdvertisedAgent implements AutoCloseable {
 	private static final ResolvableType ARTIFACTS = ResolvableType
 		.forType(new ParameterizedTypeReference<List<Artifact>>() {
 		});
-
-	private final AgentCard agentCard;
-
-	private final RequestHandler requestHandler;
-
-	private final @Nullable RequestHandlerFactory requestHandlerFactory;
-
-	/**
-	 * Expose an agent with a request handler built by the application.
-	 * @param agentCard the card of the agent, whose interfaces tell where it is served
-	 * @param requestHandler the handler running the agent
-	 */
-	public AdvertisedAgent(AgentCard agentCard, RequestHandler requestHandler) {
-		this(agentCard, requestHandler, null);
-	}
-
-	private AdvertisedAgent(AgentCard agentCard, RequestHandler requestHandler,
-			@Nullable RequestHandlerFactory requestHandlerFactory) {
-		Assert.notNull(agentCard, "agentCard must not be null");
-		Assert.notNull(requestHandler, "requestHandler must not be null");
-		this.agentCard = agentCard;
-		this.requestHandler = requestHandler;
-		this.requestHandlerFactory = requestHandlerFactory;
-	}
 
 	/**
 	 * Expose any Spring AI agent. Its input and output are converted to and from A2A
@@ -86,33 +62,8 @@ public final class AdvertisedAgent implements AutoCloseable {
 				&& ARTIFACTS.isAssignableFrom(ResolvableType.forType(agent.getOutputType()));
 		Agent<List<Part<?>>, List<Artifact>> a2aAgent = exposesA2ATypes ? (Agent<List<Part<?>>, List<Artifact>>) agent
 				: ConvertingAgent.builder(agent).build();
-		RequestHandlerFactory factory = new RequestHandlerFactory(new AgentExecutorAdapter(a2aAgent), executorService);
-		return new AdvertisedAgent(agentCard, factory.requestHandler(), factory);
-	}
-
-	/**
-	 * Return the card of the agent, whose interfaces tell where it is served.
-	 */
-	public AgentCard agentCard() {
-		return this.agentCard;
-	}
-
-	/**
-	 * Return the handler running the agent, shared by all the transports.
-	 */
-	public RequestHandler requestHandler() {
-		return this.requestHandler;
-	}
-
-	/**
-	 * Release the resources of a request handler built by {@link #of}. A request handler
-	 * given to the constructor stays the responsibility of the application.
-	 */
-	@Override
-	public void close() {
-		if (this.requestHandlerFactory != null) {
-			this.requestHandlerFactory.close();
-		}
+		return new AdvertisedAgent(agentCard, RequestHandlerUtils
+			.createRequestHandler(AgentExecutorAdapter.builder(a2aAgent).build(), executorService));
 	}
 
 }

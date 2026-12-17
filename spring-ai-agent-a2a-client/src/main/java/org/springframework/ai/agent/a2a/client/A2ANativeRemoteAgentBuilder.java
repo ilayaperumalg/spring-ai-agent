@@ -45,7 +45,8 @@ public class A2ANativeRemoteAgentBuilder extends AbstractAgentBuilder<A2ANativeR
 
 	protected final AgentCard agentCard;
 
-	protected @Nullable Consumer<ClientBuilder> clientBuilderCustomizer;
+	protected Consumer<ClientBuilder> clientBuilderCustomizer = clientBuilder -> {
+	};
 
 	protected Consumer<ClientConfig.Builder> clientConfigBuilderCustomizer = clientConfigBuilder -> {
 	};
@@ -65,8 +66,8 @@ public class A2ANativeRemoteAgentBuilder extends AbstractAgentBuilder<A2ANativeR
 	}
 
 	/**
-	 * Customize the builder of the A2A clients, replacing the default JSON-RPC transport
-	 * and any previous customizer.
+	 * Customize the builder of the A2A clients, which uses the JSON-RPC transport by
+	 * default, replacing any previous customizer.
 	 */
 	public A2ANativeRemoteAgentBuilder configureClient(Consumer<ClientBuilder> clientBuilderCustomizer) {
 		Assert.notNull(clientBuilderCustomizer, "clientBuilderCustomizer must not be null");
@@ -133,14 +134,12 @@ public class A2ANativeRemoteAgentBuilder extends AbstractAgentBuilder<A2ANativeR
 	 */
 	public A2ANativeRemoteAgent build() {
 		try {
-			ClientBuilder clientBuilder = Client.builder(this.agentCard);
+			ClientBuilder clientBuilder = Client.builder(this.agentCard)
+				// By default, add JSONRPC
+				.withTransport(JSONRPCTransport.class, new JSONRPCTransportConfigBuilder());
+			this.clientBuilderCustomizer.accept(clientBuilder);
+
 			Builder clientConfigBuilder = new Builder();
-			if (this.clientBuilderCustomizer != null) {
-				this.clientBuilderCustomizer.accept(clientBuilder);
-			}
-			else {
-				clientBuilder.withTransport(JSONRPCTransport.class, new JSONRPCTransportConfigBuilder());
-			}
 			this.clientConfigBuilderCustomizer.accept(clientConfigBuilder);
 
 			Client streamingClient = clientBuilder.clientConfig(clientConfigBuilder.setStreaming(true).build()).build();

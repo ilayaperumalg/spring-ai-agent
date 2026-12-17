@@ -18,14 +18,18 @@ package org.springframework.ai.agent.integration;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.net.ServerSocket;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiFunction;
 
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
@@ -34,8 +38,6 @@ import io.grpc.ServerBuilder;
 import org.a2aproject.sdk.A2A;
 import org.a2aproject.sdk.client.transport.grpc.GrpcTransport;
 import org.a2aproject.sdk.client.transport.grpc.GrpcTransportConfigBuilder;
-import org.a2aproject.sdk.client.transport.jsonrpc.JSONRPCTransport;
-import org.a2aproject.sdk.client.transport.jsonrpc.JSONRPCTransportConfigBuilder;
 import org.a2aproject.sdk.client.transport.rest.RestTransport;
 import org.a2aproject.sdk.client.transport.rest.RestTransportConfigBuilder;
 import org.a2aproject.sdk.jsonrpc.common.json.JsonProcessingException;
@@ -44,8 +46,15 @@ import org.a2aproject.sdk.server.AgentCardCacheMetadata;
 import org.a2aproject.sdk.server.agentexecution.AgentExecutor;
 import org.a2aproject.sdk.server.agentexecution.RequestContext;
 import org.a2aproject.sdk.server.config.DefaultValuesConfigProvider;
+import org.a2aproject.sdk.server.events.InMemoryQueueManager;
+import org.a2aproject.sdk.server.events.MainEventBus;
+import org.a2aproject.sdk.server.events.MainEventBusProcessor;
+import org.a2aproject.sdk.server.requesthandlers.DefaultRequestHandler;
+import org.a2aproject.sdk.server.requesthandlers.RequestHandler;
 import org.a2aproject.sdk.server.tasks.AgentEmitter;
+import org.a2aproject.sdk.server.tasks.InMemoryTaskStore;
 import org.a2aproject.sdk.spec.A2AError;
+import org.a2aproject.sdk.spec.AgentCapabilities;
 import org.a2aproject.sdk.spec.AgentCard;
 import org.a2aproject.sdk.spec.AgentInterface;
 import org.a2aproject.sdk.spec.Artifact;
@@ -58,8 +67,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
+import org.springframework.ai.agent.AbstractAgent;
 import org.springframework.ai.agent.Agent;
 import org.springframework.ai.agent.AgentRun;
+import org.springframework.ai.agent.ExecutionContext;
+import org.springframework.ai.agent.ExecutionPipeline;
 import org.springframework.ai.agent.InteractionRequiredException;
 import org.springframework.ai.agent.RunException;
 import org.springframework.ai.agent.RunIdentification;
@@ -70,11 +82,14 @@ import org.springframework.ai.agent.a2a.server.ConvertingAgent;
 import org.springframework.ai.agent.a2a.server.grpc.A2AGrpcService;
 import org.springframework.ai.agent.a2a.server.httpjson.RestHandlerAdapter;
 import org.springframework.ai.agent.a2a.server.jsonrpc.JSONRPCHandlerAdapter;
-import org.springframework.ai.agent.a2a.test.agent.TestAgents;
-import org.springframework.ai.agent.a2a.test.server.A2ATestServer;
 import org.springframework.ai.agent.checkpoint.CheckpointFeature;
 import org.springframework.ai.agent.checkpoint.CheckpointStore;
 import org.springframework.ai.agent.checkpoint.InMemoryCheckpointStore;
+import org.springframework.ai.agent.graph.GraphAgent;
+import org.springframework.ai.agent.graph.builtins.AgentNodes;
+import org.springframework.ai.agent.serialization.SerializableStorage.Key;
+import org.springframework.ai.graph.Graph;
+import org.springframework.ai.graph.Node;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringBootConfiguration;
@@ -84,10 +99,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.util.Assert;
+import org.springframework.util.ReflectionUtils;
 import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.RouterFunctions;
 import org.springframework.web.servlet.function.ServerResponse;
@@ -130,7 +147,7 @@ class SpringClientToSpringServerTests {
 	@ParameterizedTest(name = "{0}, clientStreaming={1}")
 	@CsvSource({ "JSONRPC,false", "JSONRPC,true", "HTTP_JSON,false", "HTTP_JSON,true", "GRPC,false", "GRPC,true" })
 	void clientGetsTheAnswerOfTheServedAgent(Transport transport, boolean clientStreaming) throws Exception {
-		Agent<String, String> hello = TestAgents.agent("hello", (input, context) -> "Hello, " + input);
+		Agent<String, String> hello = agent("hello", (input, context) -> "Hello, " + input);
 		this.servedAgent.serve(ConvertingAgent.builder(hello).build());
 
 		String answer = client(transport, PORT, GRPC_PORT, null)
@@ -146,9 +163,8 @@ class SpringClientToSpringServerTests {
 	void clientResumesAnInterruptedAgent(Transport transport, boolean clientStreaming) throws Exception {
 		CheckpointStore serverCheckpoints = new InMemoryCheckpointStore();
 		CheckpointStore clientCheckpoints = new InMemoryCheckpointStore();
-		this.servedAgent.serve(ConvertingAgent.builder(TestAgents.birthdayAgent())
-			.enable(new CheckpointFeature(serverCheckpoints))
-			.build());
+		this.servedAgent
+			.serve(ConvertingAgent.builder(birthdayAgent()).enable(new CheckpointFeature(serverCheckpoints)).build());
 		Agent<String, String> client = client(transport, PORT, GRPC_PORT, clientCheckpoints);
 		RunIdentification runId = RunIdentification.random();
 
@@ -169,9 +185,8 @@ class SpringClientToSpringServerTests {
 		CheckpointStore serverCheckpoints = new InMemoryCheckpointStore();
 		CheckpointStore clientCheckpoints = new InMemoryCheckpointStore();
 		RunIdentification runId = RunIdentification.random();
-		this.servedAgent.serve(ConvertingAgent.builder(TestAgents.birthdayAgent())
-			.enable(new CheckpointFeature(serverCheckpoints))
-			.build());
+		this.servedAgent
+			.serve(ConvertingAgent.builder(birthdayAgent()).enable(new CheckpointFeature(serverCheckpoints)).build());
 
 		assertThatExceptionOfType(InteractionRequiredException.class)
 			.isThrownBy(() -> client(transport, PORT, GRPC_PORT, clientCheckpoints).run("Ann", runId, true).result());
@@ -184,7 +199,7 @@ class SpringClientToSpringServerTests {
 			.properties("server.port=" + otherPort, "a2a.grpc.port=" + otherGrpcPort)
 			.run()) {
 			other.getBean(ServedAgent.class)
-				.serve(ConvertingAgent.builder(TestAgents.birthdayAgent())
+				.serve(ConvertingAgent.builder(birthdayAgent())
 					.enable(new CheckpointFeature(serverCheckpoints))
 					.build());
 
@@ -200,7 +215,7 @@ class SpringClientToSpringServerTests {
 	void cancellingTheClientRunInterruptsTheServedAgent(Transport transport) throws Exception {
 		CountDownLatch started = new CountDownLatch(1);
 		CountDownLatch interrupted = new CountDownLatch(1);
-		this.servedAgent.serve(ConvertingAgent.builder(TestAgents.blockingAgent(started, interrupted)).build());
+		this.servedAgent.serve(ConvertingAgent.builder(blockingAgent(started, interrupted)).build());
 
 		try (AgentRun<String> run = client(transport, PORT, GRPC_PORT, null).run("wait", RunIdentification.random(),
 				true)) {
@@ -223,7 +238,7 @@ class SpringClientToSpringServerTests {
 	@CsvSource({ "JSONRPC,false", "JSONRPC,true", "HTTP_JSON,false", "HTTP_JSON,true", "GRPC,false", "GRPC,true" })
 	void failureOfTheServedAgentFailsTheClientRun(Transport transport, boolean clientStreaming) throws Exception {
 		AtomicInteger calls = new AtomicInteger();
-		Agent<String, String> failing = TestAgents.agent("failing", (input, context) -> {
+		Agent<String, String> failing = agent("failing", (input, context) -> {
 			calls.incrementAndGet();
 			throw new IllegalStateException("boom");
 		});
@@ -237,13 +252,21 @@ class SpringClientToSpringServerTests {
 	}
 
 	private Agent<String, String> client(Transport transport, int port, int grpcPort, CheckpointStore checkpointStore) {
-		// The card lists every transport, the client selects the one under test
-		var builder = A2ARemoteAgent.builder(A2A.getAgentCard("http://localhost:" + port))
+		// The card lists every transport, and the client always has JSON-RPC: keep only
+		// the interface under test, so that the client uses it
+		AgentCard card = A2A.getAgentCard("http://localhost:" + port);
+		List<AgentInterface> underTest = card.supportedInterfaces()
+			.stream()
+			.filter(i -> i.protocolBinding().equals(transport.protocol.asString()))
+			.toList();
+		var builder = A2ARemoteAgent.builder(AgentCard.builder(card).supportedInterfaces(underTest).build())
 			.inputType(String.class)
 			.outputType(String.class);
 		builder.configureClient(cb -> {
 			switch (transport) {
-				case JSONRPC -> cb.withTransport(JSONRPCTransport.class, new JSONRPCTransportConfigBuilder());
+				case JSONRPC -> {
+					// The default transport
+				}
 				case HTTP_JSON -> cb.withTransport(RestTransport.class, new RestTransportConfigBuilder());
 				case GRPC ->
 					cb.withTransport(GrpcTransport.class, new GrpcTransportConfigBuilder().channelFactory(url -> {
@@ -268,6 +291,52 @@ class SpringClientToSpringServerTests {
 		}
 	}
 
+	private static Agent<String, String> agent(String name, BiFunction<String, ExecutionContext, String> behavior) {
+		return new AbstractAgent<>(name, name, new ParameterizedTypeReference<String>() {
+		}, new ParameterizedTypeReference<String>() {
+		}, Map.of(), ExecutionPipeline.builder().build()) {
+			@Override
+			protected String execute(String input, ExecutionContext context) {
+				return behavior.apply(input, context);
+			}
+		};
+	}
+
+	private static Agent<String, String> blockingAgent(CountDownLatch started, CountDownLatch interrupted) {
+		return agent("blocking", (input, context) -> {
+			started.countDown();
+			try {
+				Thread.sleep(60_000);
+			}
+			catch (InterruptedException ex) {
+				interrupted.countDown();
+				Thread.currentThread().interrupt();
+			}
+			return "never delivered";
+		});
+	}
+
+	private static Agent<String, String> birthdayAgent() {
+		Key<String> name = Key.of("name", String.class);
+		Node<String, String> remember = AgentNodes.builder("remember")
+			.inputType(String.class)
+			.outputType(String.class)
+			.action((input, ctx) -> {
+				ctx.getStorage().set(name, input);
+				return input;
+			})
+			.build();
+		// The answer is a String, which is what an A2A message carries by default
+		Node<String, String> age = AgentNodes.interrupt("age", String.class, String.class,
+				input -> "How old is %s turning?".formatted(input));
+		Node<String, String> answer = AgentNodes.builder("answer")
+			.inputType(String.class)
+			.outputType(String.class)
+			.action((years, ctx) -> "%s is %s".formatted(ctx.getStorage().get(name), years))
+			.build();
+		return GraphAgent.builder(Graph.sequence(remember).then(age).then(answer).build()).build();
+	}
+
 	/**
 	 * Application serving an agent with the A2A server module.
 	 */
@@ -286,13 +355,20 @@ class SpringClientToSpringServerTests {
 		}
 
 		@Bean(destroyMethod = "close")
-		A2ATestServer a2aTestServer(ServedAgent servedAgent, ExecutorService a2aThreads) {
-			return new A2ATestServer(servedAgent, a2aThreads);
+		TestRequestHandler testRequestHandler(ServedAgent servedAgent, ExecutorService a2aThreads) {
+			return new TestRequestHandler(servedAgent, a2aThreads);
 		}
 
 		@Bean
 		AgentCard agentCard(@Value("${server.port}") int port, @Value("${a2a.grpc.port}") int grpcPort) {
-			return A2ATestServer.cardBuilder()
+			return AgentCard.builder()
+				.name("test-agent")
+				.description("Agent under test")
+				.version("1.0")
+				.capabilities(AgentCapabilities.builder().streaming(true).build())
+				.defaultInputModes(List.of("text"))
+				.defaultOutputModes(List.of("text"))
+				.skills(List.of())
 				.supportedInterfaces(List.of(
 						new AgentInterface(TransportProtocol.JSONRPC.asString(), "http://localhost:" + port + "/", "",
 								AgentInterface.CURRENT_PROTOCOL_VERSION),
@@ -304,19 +380,19 @@ class SpringClientToSpringServerTests {
 		}
 
 		@Bean
-		RouterFunction<ServerResponse> jsonRpcRouter(AgentCard agentCard, A2ATestServer a2aTestServer,
+		RouterFunction<ServerResponse> jsonRpcRouter(AgentCard agentCard, TestRequestHandler testRequestHandler,
 				ExecutorService a2aThreads) {
 			JSONRPCHandlerAdapter adapter = new JSONRPCHandlerAdapter(
-					new JSONRPCHandler(agentCard, a2aTestServer.requestHandler(), a2aThreads));
+					new JSONRPCHandler(agentCard, testRequestHandler.requestHandler(), a2aThreads));
 			return RouterFunctions.route().POST("/", adapter::handleRequest).build();
 		}
 
 		@Bean
-		RouterFunction<ServerResponse> httpJsonRouter(AgentCard agentCard, A2ATestServer a2aTestServer,
+		RouterFunction<ServerResponse> httpJsonRouter(AgentCard agentCard, TestRequestHandler testRequestHandler,
 				ExecutorService a2aThreads) {
 			RestHandlerAdapter adapter = new RestHandlerAdapter(
 					new RestHandler(agentCard, new AgentCardCacheMetadata(agentCard, new DefaultValuesConfigProvider()),
-							a2aTestServer.requestHandler(), a2aThreads));
+							testRequestHandler.requestHandler(), a2aThreads));
 			return RouterFunctions.route()
 				.POST("/message:send", adapter::sendMessage)
 				.POST("/message:stream", adapter::sendStreamingMessage)
@@ -344,10 +420,10 @@ class SpringClientToSpringServerTests {
 		}
 
 		@Bean(destroyMethod = "shutdownNow")
-		Server grpcServer(@Value("${a2a.grpc.port}") int grpcPort, AgentCard agentCard, A2ATestServer a2aTestServer,
-				ExecutorService a2aThreads) throws IOException {
+		Server grpcServer(@Value("${a2a.grpc.port}") int grpcPort, AgentCard agentCard,
+				TestRequestHandler testRequestHandler, ExecutorService a2aThreads) throws IOException {
 			return ServerBuilder.forPort(grpcPort)
-				.addService(new A2AGrpcService(a2aTestServer.requestHandler(), agentCard, a2aThreads))
+				.addService(new A2AGrpcService(testRequestHandler.requestHandler(), agentCard, a2aThreads))
 				.build()
 				.start();
 		}
@@ -362,7 +438,7 @@ class SpringClientToSpringServerTests {
 		private volatile AgentExecutor delegate;
 
 		void serve(Agent<List<Part<?>>, List<Artifact>> agent) {
-			this.delegate = new AgentExecutorAdapter(agent);
+			this.delegate = AgentExecutorAdapter.builder(agent).build();
 		}
 
 		@Override
@@ -383,9 +459,69 @@ class SpringClientToSpringServerTests {
 
 	}
 
+	/**
+	 * An in-memory A2A request handler, with longer timeouts than the SDK defaults.
+	 */
+	static final class TestRequestHandler implements AutoCloseable {
+
+		private final MainEventBusProcessor eventBusProcessor;
+
+		private final DefaultRequestHandler requestHandler;
+
+		TestRequestHandler(AgentExecutor agentExecutor, ExecutorService executor) {
+			InMemoryTaskStore taskStore = new InMemoryTaskStore();
+			MainEventBus eventBus = new MainEventBus();
+			InMemoryQueueManager queueManager = new InMemoryQueueManager(taskStore, eventBus);
+			// Push notifications are not under test: a no-op sender is enough
+			this.eventBusProcessor = new MainEventBusProcessor(eventBus, taskStore, (event, task) -> {
+			}, queueManager);
+			this.requestHandler = DefaultRequestHandler.builder()
+				.agentExecutor(agentExecutor)
+				.taskStore(taskStore)
+				.queueManager(queueManager)
+				.mainEventBusProcessor(this.eventBusProcessor)
+				.executor(executor)
+				.eventConsumerExecutor(executor)
+				.authorizationRequired(false)
+				.pushNotificationsEnabled(false)
+				.build();
+			// The SDK builder hard-codes timeouts of 5 and 2 seconds, too short for a
+			// cold JVM
+			setTimeout("agentCompletionTimeoutSeconds", 120);
+			setTimeout("consumptionCompletionTimeoutSeconds", 10);
+		}
+
+		RequestHandler requestHandler() {
+			return this.requestHandler;
+		}
+
+		@Override
+		public void close() {
+			// Its thread would otherwise outlive the server, and stop() is not public
+			Method stop = ReflectionUtils.findMethod(MainEventBusProcessor.class, "stop");
+			Assert.state(stop != null, "No method stop() in MainEventBusProcessor");
+			ReflectionUtils.makeAccessible(stop);
+			ReflectionUtils.invokeMethod(stop, this.eventBusProcessor);
+		}
+
+		private void setTimeout(String name, int seconds) {
+			Field timeout = ReflectionUtils.findField(DefaultRequestHandler.class, name);
+			Assert.state(timeout != null, () -> "No field " + name + " in DefaultRequestHandler");
+			ReflectionUtils.makeAccessible(timeout);
+			ReflectionUtils.setField(timeout, this.requestHandler, seconds);
+		}
+
+	}
+
 	enum Transport {
 
-		JSONRPC, HTTP_JSON, GRPC
+		JSONRPC(TransportProtocol.JSONRPC), HTTP_JSON(TransportProtocol.HTTP_JSON), GRPC(TransportProtocol.GRPC);
+
+		private final TransportProtocol protocol;
+
+		Transport(TransportProtocol protocol) {
+			this.protocol = protocol;
+		}
 
 	}
 

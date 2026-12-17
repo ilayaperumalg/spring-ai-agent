@@ -26,6 +26,7 @@ import java.util.function.Function;
 
 import org.a2aproject.sdk.server.ServerCallContext;
 import org.a2aproject.sdk.server.auth.UnauthenticatedUser;
+import org.a2aproject.sdk.spec.AgentCapabilities;
 import org.a2aproject.sdk.spec.AgentCard;
 import org.a2aproject.sdk.spec.AgentInterface;
 import org.a2aproject.sdk.spec.Artifact;
@@ -44,7 +45,6 @@ import org.springframework.ai.agent.Agent;
 import org.springframework.ai.agent.ExecutionContext;
 import org.springframework.ai.agent.ExecutionPipeline;
 import org.springframework.ai.agent.a2a.server.ConvertingAgent;
-import org.springframework.ai.agent.a2a.test.server.A2ATestServer;
 import org.springframework.core.ParameterizedTypeReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -58,7 +58,7 @@ class AdvertisedAgentTests {
 
 	private final ExecutorService executorService = Executors.newCachedThreadPool();
 
-	private final AgentCard card = A2ATestServer.cardBuilder()
+	private final AgentCard card = cardBuilder()
 		.supportedInterfaces(List.of(new AgentInterface("JSONRPC", "http://localhost:8080/")))
 		.build();
 
@@ -77,10 +77,7 @@ class AdvertisedAgentTests {
 			return input.toUpperCase();
 		});
 
-		Task task;
-		try (AdvertisedAgent agent = AdvertisedAgent.of(this.card, springAiAgent, this.executorService)) {
-			task = send(agent, "hello");
-		}
+		Task task = send(AdvertisedAgent.of(this.card, springAiAgent, this.executorService), "hello");
 
 		assertThat(received).hasValue("hello");
 		assertThat(task.artifacts()).singleElement()
@@ -98,10 +95,7 @@ class AdvertisedAgentTests {
 			return List.of(reply);
 		});
 
-		Task task;
-		try (AdvertisedAgent agent = AdvertisedAgent.of(this.card, springAiAgent, this.executorService)) {
-			task = send(agent, "hello");
-		}
+		Task task = send(AdvertisedAgent.of(this.card, springAiAgent, this.executorService), "hello");
 
 		assertThat(received.get()).isEqualTo(List.of(new TextPart("hello")));
 		assertThat(task.artifacts()).containsExactly(reply);
@@ -117,47 +111,10 @@ class AdvertisedAgentTests {
 				.of(Artifact.builder().artifactId("custom").parts(new TextPart("<" + output + ">")).build()))
 			.build();
 
-		Task task;
-		try (AdvertisedAgent agent = AdvertisedAgent.of(this.card, converting, this.executorService)) {
-			task = send(agent, "hello");
-		}
+		Task task = send(AdvertisedAgent.of(this.card, converting, this.executorService), "hello");
 
 		assertThat(task.artifacts()).singleElement()
 			.satisfies(artifact -> assertThat(artifact.parts()).containsExactly(new TextPart("<hello>")));
-	}
-
-	@Test
-	void closingAnAgentExposedWithOfStopsItsRequestHandler() {
-		Agent<String, String> springAiAgent = agent(new ParameterizedTypeReference<>() {
-		}, new ParameterizedTypeReference<>() {
-		}, Function.identity());
-		long before = eventBusThreads();
-
-		AdvertisedAgent agent = AdvertisedAgent.of(this.card, springAiAgent, this.executorService);
-		assertThat(eventBusThreads()).isEqualTo(before + 1);
-		agent.close();
-
-		assertThat(eventBusThreads()).isEqualTo(before);
-	}
-
-	@Test
-	void closingAnAgentBuiltWithARequestHandlerLeavesTheHandlerToTheApplication() {
-		try (RequestHandlerFactory factory = new RequestHandlerFactory((context, emitter) -> emitter.complete(),
-				this.executorService)) {
-			long before = eventBusThreads();
-
-			new AdvertisedAgent(this.card, factory.requestHandler()).close();
-
-			assertThat(eventBusThreads()).isEqualTo(before);
-		}
-	}
-
-	private static long eventBusThreads() {
-		return Thread.getAllStackTraces()
-			.keySet()
-			.stream()
-			.filter(thread -> thread.isAlive() && "MainEventBusProcessor".equals(thread.getName()))
-			.count();
 	}
 
 	private static Task send(AdvertisedAgent agent, String text) throws Exception {
@@ -176,6 +133,17 @@ class AdvertisedAgentTests {
 				return fn.apply(input);
 			}
 		};
+	}
+
+	private static AgentCard.Builder cardBuilder() {
+		return AgentCard.builder()
+			.name("test-agent")
+			.description("Agent under test")
+			.version("1.0")
+			.capabilities(AgentCapabilities.builder().streaming(true).build())
+			.defaultInputModes(List.of("text"))
+			.defaultOutputModes(List.of("text"))
+			.skills(List.of());
 	}
 
 }

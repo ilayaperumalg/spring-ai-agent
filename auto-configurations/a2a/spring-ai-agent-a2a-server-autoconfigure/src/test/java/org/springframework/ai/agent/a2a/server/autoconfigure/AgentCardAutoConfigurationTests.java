@@ -20,11 +20,11 @@ import java.util.List;
 import java.util.concurrent.Executors;
 
 import org.a2aproject.sdk.server.agentexecution.AgentExecutor;
+import org.a2aproject.sdk.spec.AgentCapabilities;
 import org.a2aproject.sdk.spec.AgentCard;
 import org.a2aproject.sdk.spec.AgentInterface;
 import org.junit.jupiter.api.Test;
 
-import org.springframework.ai.agent.a2a.test.server.A2ATestServer;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.test.web.servlet.MockMvc;
@@ -96,13 +96,23 @@ class AgentCardAutoConfigurationTests {
 	}
 
 	private static AdvertisedAgent agent(String name) {
-		AgentCard card = A2ATestServer.cardBuilder()
-			.name(name)
+		AgentCard card = cardBuilder().name(name)
 			.supportedInterfaces(List.of(new AgentInterface("JSONRPC", "http://localhost:8080/")))
 			.build();
 		AgentExecutor executor = (context, emitter) -> emitter.sendMessage("Echo");
 		return new AdvertisedAgent(card,
-				new RequestHandlerFactory(executor, Executors.newCachedThreadPool()).requestHandler());
+				RequestHandlerUtils.createRequestHandler(executor, Executors.newCachedThreadPool()));
+	}
+
+	private static AgentCard.Builder cardBuilder() {
+		return AgentCard.builder()
+			.name("test-agent")
+			.description("Agent under test")
+			.version("1.0")
+			.capabilities(AgentCapabilities.builder().streaming(true).build())
+			.defaultInputModes(List.of("text"))
+			.defaultOutputModes(List.of("text"))
+			.skills(List.of());
 	}
 
 }
